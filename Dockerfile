@@ -30,8 +30,7 @@ COPY . /var/www/html
 RUN chown -R www-data:www-data /var/www/html
 
 # Copy crontab file and set up cron
-COPY crontab /etc/cron.d/custom-cron
-RUN chmod 0644 /etc/cron.d/custom-cron && crontab /etc/cron.d/custom-cron
+
 
 # Start Apache and cron in the foreground
 CMD service cron start && apache2-foreground
