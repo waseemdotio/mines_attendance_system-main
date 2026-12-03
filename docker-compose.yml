@@ -1,0 +1,44 @@
+version: "3.8"
+networks:
+  php_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 192.168.1.0/19
+
+services:
+  attendance_system:
+    build: .
+    container_name: php_server
+    restart: always
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+    environment:
+      - TZ=Asia/Karachi
+    networks:
+      php_network:
+        ipv4_address: 192.168.1.26
+    depends_on:
+      - mysql
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: mydatabase
+      MYSQL_USER: myuser
+      MYSQL_PASSWORD: mypassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      php_network:
+        ipv4_address: 192.168.1.27
+
+volumes:
+  mysql_data:
