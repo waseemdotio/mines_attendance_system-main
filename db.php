@@ -1,16 +1,12 @@
 <?php
-// db.php - Database Connection
+$host = getenv('DB_HOST') ?: 'localhost';
+$port = getenv('DB_PORT') ?: '3306';
+$user = getenv('DB_USER') ?: 'root';
+$pass = getenv('DB_PASS') ?: '';
+$name = getenv('DB_NAME') ?: 'attendance_system';
 
-$host = "localhost"; // Change this if using a remote DB
-$user = "root"; // Your MySQL username
-$password = ""; // Your MySQL password
-$database = "attendance_system"; // Your database name
+$conn = new mysqli($host, $user, $pass, $name, (int)$port);
 
-$conn = new mysqli($host, $user, $password, $database);
-
-// Check connection
-if($conn === false){
-    die("ERROR: Could not connect. " . mysqli_connect_error());
-    }
-?>
-
+if ($conn->connect_error) {
+    die("Connection failed: " . $conn->connect_error);
+}
