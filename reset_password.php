@@ -2,6 +2,8 @@
 // reset_password.php
 // 1) The user types the Device User ID  ->  Name, Email, Role, Department and Status are filled in automatically.
 // 2) Name, Department, Role and Status are read-only. The user can change the EMAIL and the PASSWORD.
+// 3) EMAIL OTP: a 6-digit code is e-mailed to the REGISTERED e-mail of that user. Only after the correct code is
+//    entered can the user set the new password (and change the e-mail).
 // Table used: users  (id, device_user_id, name, email, password, role, department, status ...)
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -12,6 +14,30 @@ include_once 'db.php';          // gives $conn (mysqli)
 
 const MIN_PASSWORD_LENGTH = 8;  // change here if you want shorter / longer passwords
 const MAX_PASSWORD_LENGTH = 72; // bcrypt only uses the first 72 characters
+
+// ---- Email OTP settings ----
+const OTP_LENGTH       = 6;     // digits in the code
+const OTP_TTL          = 600;   // code is valid for 10 minutes
+const OTP_MAX_TRIES    = 5;     // wrong attempts allowed per code
+const OTP_RESEND_WAIT  = 60;    // seconds before a new code can be requested
+const OTP_MAX_SENDS    = 5;     // max codes per hour (per browser session)
+const OTP_VERIFIED_TTL = 900;   // after a correct code the user has 15 minutes to set the password
+const MAIL_FROM_NAME   = 'Mines & Minerals Department';
+
+// ---- SMTP (how the email is sent) ----
+// XAMPP / localhost cannot use PHP mail(), so fill in an SMTP account. Gmail example:
+//   1) Google Account -> Security -> turn ON 2-Step Verification
+//   2) Google Account -> Security -> App passwords -> create one (16 letters) and paste it in SMTP_PASS (no spaces)
+// Leave SMTP_HOST empty ('') to use PHP mail() instead (works only on a configured hosting server).
+// IMPORTANT: do not upload this password to GitHub - keep it in a private config file if the repo is public.
+const SMTP_HOST        = 'smtp.gmail.com';
+const SMTP_PORT        = 587;                    // 587 with 'tls'  |  465 with 'ssl'
+const SMTP_SECURE      = 'tls';                  // 'tls' (STARTTLS), 'ssl', or '' for none
+const SMTP_USER        = 'wn954612@gmail.com';  // <-- CHANGE
+const SMTP_PASS        = 'kfbslhzjqmgadykh';     // <-- CHANGE (Gmail App Password)
+const MAIL_FROM        = 'wn954612@gmail.com';  // <-- CHANGE: for Gmail this must be the same as SMTP_USER
+const SMTP_VERIFY_PEER = true;                   // if you get a "TLS handshake failed" error on XAMPP, set false for local testing only
+const SMTP_DEBUG       = true;                   // true = show the real error on the page (set false when live)
 
 header('Cache-Control: no-store');
 
@@ -65,8 +91,207 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'looku
         'role'       => (string)$u['role'],
         'department' => (string)($u['department'] ?? ''),
         'status'     => (string)$u['status'],
-    ]]);
+    ], 'verified' => rp_otp_ok($u)]);
     exit;
+}
+
+/* ------------------------------------------------------------------
+   Email OTP helpers
+------------------------------------------------------------------- */
+function rp_json($arr, $code = 200) {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($arr);
+    exit;
+}
+
+// ab***@gmail.com
+function rp_mask_email($e) {
+    $p = explode('@', (string)$e, 2);
+    if (count($p) !== 2) { return '***'; }
+    $l = $p[0];
+    return substr($l, 0, min(2, strlen($l))) . str_repeat('*', max(1, strlen($l) - 2)) . '@' . $p[1];
+}
+
+// ---- minimal SMTP client (no library needed) ----
+function rp_smtp_reply($fp) {
+    $data = '';
+    while (($line = fgets($fp, 515)) !== false) {
+        $data .= $line;
+        if (strlen($line) < 4 || $line[3] === ' ') { break; }
+    }
+    return $data;
+}
+function rp_smtp_cmd($fp, $cmd, array $okCodes, &$err, $label) {
+    if ($cmd !== null) { fwrite($fp, $cmd . "\r\n"); }
+    $r = rp_smtp_reply($fp);
+    if ($r === '' || !in_array(substr($r, 0, 3), $okCodes, true)) {
+        $err = $label . ': ' . ($r === '' ? 'no reply (timeout)' : trim($r));
+        return false;
+    }
+    return true;
+}
+function rp_smtp_send($to, $subject, $html, &$err) {
+    $err = '';
+    $v   = SMTP_VERIFY_PEER;
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => $v, 'verify_peer_name' => $v, 'allow_self_signed' => !$v]]);
+    $fp  = @stream_socket_client((SMTP_SECURE === 'ssl' ? 'ssl://' : 'tcp://') . SMTP_HOST . ':' . SMTP_PORT,
+                                 $en, $es, 15, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) { $err = 'Cannot connect to ' . SMTP_HOST . ':' . SMTP_PORT . ' - ' . $es . ' (' . $en . ')'; return false; }
+    stream_set_timeout($fp, 15);
+    $ok = false;
+    do {
+        if (!rp_smtp_cmd($fp, null, ['220'], $err, 'greeting')) { break; }
+        if (!rp_smtp_cmd($fp, 'EHLO localhost', ['250'], $err, 'EHLO')) { break; }
+        if (SMTP_SECURE === 'tls') {
+            if (!rp_smtp_cmd($fp, 'STARTTLS', ['220'], $err, 'STARTTLS')) { break; }
+            if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                $err = 'TLS handshake failed (enable extension=openssl in php.ini, or set SMTP_VERIFY_PEER to false for local testing)';
+                break;
+            }
+            if (!rp_smtp_cmd($fp, 'EHLO localhost', ['250'], $err, 'EHLO')) { break; }
+        }
+        if (SMTP_USER !== '') {
+            if (!rp_smtp_cmd($fp, 'AUTH LOGIN', ['334'], $err, 'AUTH')) { break; }
+            if (!rp_smtp_cmd($fp, base64_encode(SMTP_USER), ['334'], $err, 'username')) { break; }
+            if (!rp_smtp_cmd($fp, base64_encode(SMTP_PASS), ['235'], $err, 'login failed')) { break; }
+        }
+        if (!rp_smtp_cmd($fp, 'MAIL FROM:<' . MAIL_FROM . '>', ['250'], $err, 'MAIL FROM')) { break; }
+        if (!rp_smtp_cmd($fp, 'RCPT TO:<' . $to . '>', ['250', '251'], $err, 'RCPT TO')) { break; }
+        if (!rp_smtp_cmd($fp, 'DATA', ['354'], $err, 'DATA')) { break; }
+        $msg = 'Date: ' . date('r') . "\r\n"
+             . 'From: =?UTF-8?B?' . base64_encode(MAIL_FROM_NAME) . '?= <' . MAIL_FROM . ">\r\n"
+             . 'To: <' . $to . ">\r\n"
+             . 'Subject: =?UTF-8?B?' . base64_encode($subject) . "?=\r\n"
+             . 'Message-ID: <' . bin2hex(random_bytes(8)) . '@' . SMTP_HOST . ">\r\n"
+             . "MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . chunk_split(base64_encode($html));
+        fwrite($fp, $msg . "\r\n.\r\n");
+        if (!rp_smtp_cmd($fp, null, ['250'], $err, 'message rejected')) { break; }
+        $ok = true;
+    } while (false);
+    if ($ok) { @fwrite($fp, "QUIT\r\n"); }
+    @fclose($fp);
+    return $ok;
+}
+
+// Sends the code (SMTP if SMTP_HOST is set, otherwise PHP mail()). $err gets the reason when it fails.
+function rp_send_otp_mail($to, $name, $code, &$err = '') {
+    $mins    = (int)(OTP_TTL / 60);
+    $subject = 'Your verification code: ' . $code;
+    $body = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#222">'
+          . '<p>Hello ' . rp_h($name) . ',</p>'
+          . '<p>Your password reset verification code is:</p>'
+          . '<p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:12px 0">' . rp_h($code) . '</p>'
+          . '<p>This code is valid for ' . $mins . ' minutes. If you did not ask for it, ignore this email and do not share the code with anyone.</p>'
+          . '<p style="color:#777;font-size:12px">Online Attendance Monitoring System</p></div>';
+    if (SMTP_HOST !== '') {
+        return rp_smtp_send($to, $subject, $body, $err);
+    }
+    $headers  = "MIME-Version: 1.0\r\n";
+    $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
+    $headers .= 'From: ' . MAIL_FROM_NAME . ' <' . MAIL_FROM . ">\r\n";
+    $sent = @mail($to, $subject, $body, $headers);
+    if (!$sent) { $err = 'PHP mail() failed - set SMTP_HOST and SMTP_USER/SMTP_PASS at the top of this file.'; }
+    return $sent;
+}
+
+// true when this user passed the OTP check in this session and the time window is still open
+function rp_otp_ok($u) {
+    $o = $_SESSION['rp_otp'] ?? null;
+    return $o && !empty($o['verified']) && (int)$o['uid'] === (int)$u['id'] && time() <= (int)($o['verified_until'] ?? 0);
+}
+
+/* ------------------------------------------------------------------
+   AJAX: send the code / check the code
+------------------------------------------------------------------- */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['send_otp', 'verify_otp'], true)) {
+    $act = $_POST['action'];
+
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) {
+        rp_json(['ok' => false, 'msg' => 'Session expired. Please reload the page.'], 403);
+    }
+    $dev = trim((string)($_POST['device_user_id'] ?? ''));
+    if (!preg_match('/^\d{1,10}$/', $dev)) {
+        rp_json(['ok' => false, 'msg' => 'Device User ID must be a number.']);
+    }
+    try {
+        $u = rp_find_user($conn, (int)$dev);
+    } catch (Throwable $e) {
+        rp_json(['ok' => false, 'msg' => 'Database error. Please try again.']);
+    }
+    if (!$u) {
+        rp_json(['ok' => false, 'msg' => 'No user found with this Device User ID.']);
+    }
+    $uid = (int)$u['id'];
+    $otp = $_SESSION['rp_otp'] ?? null;
+    if ($otp && (int)$otp['uid'] !== $uid) { $otp = null; }      // code belongs to another user
+
+    /* ---- send a new code ---- */
+    if ($act === 'send_otp') {
+        // the code always goes to the email saved in the database, NOT to an email typed on this page
+        $mail = trim((string)($u['email'] ?? ''));
+        if ($mail === '' || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+            rp_json(['ok' => false, 'msg' => 'No valid email is saved for this user. Please contact the administrator.']);
+        }
+        $first = time(); $sends = 0;
+        if ($otp) {
+            $wait = OTP_RESEND_WAIT - (time() - (int)$otp['sent_at']);
+            if ($wait > 0) {
+                rp_json(['ok' => false, 'wait' => $wait, 'msg' => 'Please wait ' . $wait . ' seconds before asking for a new code.']);
+            }
+            $first = (int)$otp['first']; $sends = (int)$otp['sends'];
+            if (time() - $first >= 3600) { $first = time(); $sends = 0; }
+            if ($sends >= OTP_MAX_SENDS) {
+                rp_json(['ok' => false, 'msg' => 'Too many codes requested. Please try again after some time.']);
+            }
+        }
+        $code = str_pad((string)random_int(0, (10 ** OTP_LENGTH) - 1), OTP_LENGTH, '0', STR_PAD_LEFT);
+        $_SESSION['rp_otp'] = [
+            'uid' => $uid, 'dev' => $dev, 'hash' => password_hash($code, PASSWORD_DEFAULT),
+            'exp' => time() + OTP_TTL, 'tries' => 0, 'sent_at' => time(),
+            'first' => $first, 'sends' => $sends + 1, 'verified' => false,
+        ];
+        $why = '';
+        if (!rp_send_otp_mail($mail, (string)$u['name'], $code, $why)) {
+            unset($_SESSION['rp_otp']);
+            error_log('reset_password.php: could not send OTP mail for user id ' . $uid . ' - ' . $why);
+            rp_json(['ok' => false, 'msg' => 'Could not send the email. Please try again or contact the administrator.'
+                                           . (SMTP_DEBUG ? ' [' . $why . ']' : '')]);
+        }
+        rp_json(['ok' => true, 'wait' => OTP_RESEND_WAIT, 'mins' => (int)(OTP_TTL / 60),
+                 'msg' => 'A ' . OTP_LENGTH . '-digit code was sent to ' . rp_mask_email($mail) . '.']);
+    }
+
+    /* ---- check the code ---- */
+    $code = trim((string)($_POST['code'] ?? ''));
+    if (!$otp) {
+        rp_json(['ok' => false, 'msg' => 'Please request a verification code first.']);
+    }
+    if (!empty($otp['verified'])) {
+        rp_json(['ok' => true, 'msg' => 'Email already verified.']);
+    }
+    if (time() > (int)$otp['exp']) {
+        unset($_SESSION['rp_otp']);
+        rp_json(['ok' => false, 'expired' => true, 'msg' => 'This code has expired. Please request a new one.']);
+    }
+    if (!preg_match('/^\d{' . OTP_LENGTH . '}$/', $code)) {
+        rp_json(['ok' => false, 'msg' => 'Enter the ' . OTP_LENGTH . '-digit code.']);
+    }
+    $otp['tries']++;
+    if (password_verify($code, $otp['hash'])) {
+        $otp['verified'] = true;
+        $otp['hash'] = '';
+        $otp['verified_until'] = time() + OTP_VERIFIED_TTL;
+        $_SESSION['rp_otp'] = $otp;
+        rp_json(['ok' => true, 'msg' => 'Email verified.']);
+    }
+    if ($otp['tries'] >= OTP_MAX_TRIES) {
+        unset($_SESSION['rp_otp']);
+        rp_json(['ok' => false, 'expired' => true, 'msg' => 'Too many wrong attempts. Please request a new code.']);
+    }
+    $_SESSION['rp_otp'] = $otp;
+    rp_json(['ok' => false, 'msg' => 'Wrong code. ' . (OTP_MAX_TRIES - $otp['tries']) . ' attempt(s) left.']);
 }
 
 /* ------------------------------------------------------------------
@@ -100,6 +325,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             $u = rp_find_user($conn, (int)$devValue);
             if (!$u) {
                 $error = 'No user found with this Device User ID.';
+            } elseif (!rp_otp_ok($u)) {
+                $error = 'Please verify your email with the code first (the code may have expired).';
             } else {
                 $uid = (int)$u['id'];
                 // the email is the login name, so it must not belong to another user
@@ -117,6 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
                     $stmt->execute();
                     $stmt->close();
                     $done = true;
+                    unset($_SESSION['rp_otp']);                          // the code can be used only once
                     $_SESSION['rp_csrf'] = bin2hex(random_bytes(32));   // new token after success
                 }
             }
@@ -239,6 +467,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         .btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(232, 197, 71, .35); }
         .btn:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
 
+        /* email verification box */
+        .otp { margin: 0 0 1.1rem; padding: 14px 14px 6px; border-radius: 16px; border: 1px dashed var(--line); background: rgba(0, 0, 0, .18); }
+        .otp[hidden], .otp [hidden] { display: none; }
+        .otp .title { display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; font-size: .8rem; font-weight: 700; color: var(--gold); letter-spacing: .6px; text-transform: uppercase; }
+        .otp .title svg { width: 16px; height: 16px; }
+        .otp .note { margin: 0 0 .8rem; font-size: .84rem; color: var(--muted); }
+        .otp .field input { padding-left: 1rem; text-align: center; font-size: 1.35rem; letter-spacing: .45em; font-weight: 700; }
+        .otp .hint { margin: .6rem 0 .6rem; }
+        .btn.ghost { color: var(--gold-2); background: rgba(232, 197, 71, .08); border: 1px solid var(--line); box-shadow: none; }
+        .btn.ghost:hover:not(:disabled) { background: rgba(232, 197, 71, .16); box-shadow: none; }
+        .btn + .btn, .field + .btn { margin-top: .2rem; }
         .alert { margin: 0 0 1rem; padding: .75rem .95rem; border-radius: 12px; font-size: .9rem; color: #ffd9d2; background: rgba(255, 122, 99, .14); border: 1px solid rgba(255, 122, 99, .45); }
         .back { margin: 1.1rem 0 0; text-align: center; font-size: .9rem; }
         .back a { color: var(--gold-2); text-decoration: none; }
@@ -341,6 +580,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             </div>
         </div>
 
+        <!-- 2b. Email verification code (the password part opens only after this) -->
+        <div class="otp" id="otpBox" hidden>
+            <p class="title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>
+                Email verification
+            </p>
+            <p class="note" id="otpNote">To protect your account, we will send a <?php echo (int)OTP_LENGTH; ?>-digit code to your <b>registered</b> email address (the one saved in the system, not a new one typed above). The new email is saved only after verification.</p>
+            <button type="button" class="btn ghost" id="sendOtpBtn">Send Verification Code</button>
+            <div id="otpEntry" hidden>
+                <div class="field" style="margin-top:.9rem">
+                    <label for="otpCode">Verification Code</label>
+                    <input type="text" id="otpCode" inputmode="numeric" maxlength="<?php echo (int)OTP_LENGTH; ?>" autocomplete="one-time-code" placeholder="<?php echo str_repeat('&bull;', (int)OTP_LENGTH); ?>">
+                </div>
+                <button type="button" class="btn" id="verifyOtpBtn" disabled>Verify Code</button>
+            </div>
+            <div class="hint" id="otpMsg" aria-live="polite"></div>
+        </div>
+
         <!-- 3. New password (only this can be changed) -->
         <div class="pw locked" id="pwBox">
             <div class="field">
@@ -379,20 +636,108 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         var dev = $('devId'), spinner = $('spinner'), lookupMsg = $('lookupMsg'), profile = $('profile'),
             pwBox = $('pwBox'), pw1 = $('pw1'), pw2 = $('pw2'), btn = $('submitBtn'),
             meter = $('meter'), meterLabel = $('meterLabel'), matchMsg = $('matchMsg');
-        var found = false, timer = null, seq = 0;
+        var OTPLEN = <?php echo (int)OTP_LENGTH; ?>;
+        var otpBox = $('otpBox'), sendBtn = $('sendOtpBtn'), otpEntry = $('otpEntry'), otpCode = $('otpCode'),
+            verifyBtn = $('verifyOtpBtn'), otpMsg = $('otpMsg'), otpNote = $('otpNote');
+        var found = false, verified = false, timer = null, seq = 0, lastDev = '', cd = null;
         var keepEmail = <?php echo json_encode($emailValue, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;   // email typed before an error reload
 
         function msg(text, kind) { lookupMsg.textContent = text; lookupMsg.className = 'hint' + (kind ? ' ' + kind : ''); }
 
+        function omsg(text, kind) { otpMsg.textContent = text; otpMsg.className = 'hint' + (kind ? ' ' + kind : ''); }
+
+        // the password + email fields open only after the code is verified
+        function setVerified(v) {
+            verified = v;
+            pwBox.classList.toggle('locked', !v);
+            pw1.disabled = pw2.disabled = !v;
+            if (!v) { pw1.value = ''; pw2.value = ''; }
+            if (v) {
+                clearInterval(cd);
+                sendBtn.hidden = true; otpEntry.hidden = true;
+                otpNote.textContent = 'Your email is verified.';
+                omsg('Email verified. Now enter your new password.', 'ok');
+            }
+            check();
+        }
+
+        function resetOtpUI() {
+            clearInterval(cd);
+            sendBtn.hidden = false; sendBtn.disabled = false; sendBtn.textContent = 'Send Verification Code';
+            otpEntry.hidden = true; otpCode.value = ''; verifyBtn.disabled = true;
+            otpNote.textContent = 'To protect your account, we will send a ' + OTPLEN + '-digit code to your registered email address (the one saved in the system, not a new one typed above). The new email is saved only after verification.';
+            omsg('');
+        }
+
         function setFound(ok) {
             found = ok;
             profile.hidden = !ok;
-            pwBox.classList.toggle('locked', !ok);
-            pw1.disabled = pw2.disabled = !ok;
-            $('pEmail').disabled = !ok;
-            if (!ok) { pw1.value = ''; pw2.value = ''; }
-            check();
+            otpBox.hidden = !ok;
+            $('pEmail').disabled = !ok;          // email is editable as soon as the user is found
+            if (!ok) { resetOtpUI(); lastDev = ''; }
+            setVerified(false);
         }
+
+        function post(params) {
+            var body = new URLSearchParams();
+            Object.keys(params).forEach(function (k) { body.set(k, params[k]); });
+            body.set('csrf', $('csrf').value);
+            body.set('device_user_id', dev.value.trim());
+            return fetch(location.pathname, { method: 'POST', body: body, credentials: 'same-origin' })
+                .then(function (r) { return r.json(); });
+        }
+
+        function countdown(sec) {
+            clearInterval(cd);
+            sendBtn.disabled = true;
+            var left = sec;
+            function tick() {
+                if (left <= 0) { clearInterval(cd); sendBtn.disabled = false; sendBtn.textContent = 'Resend Code'; return; }
+                sendBtn.textContent = 'Resend code in ' + left + 's';
+                left--;
+            }
+            tick();
+            cd = setInterval(tick, 1000);
+        }
+
+        sendBtn.addEventListener('click', function () {
+            sendBtn.disabled = true; sendBtn.textContent = 'Sending...'; omsg('');
+            post({ action: 'send_otp' }).then(function (d) {
+                if (d.ok) {
+                    otpEntry.hidden = false; otpCode.value = ''; verifyBtn.disabled = true; otpCode.focus();
+                    omsg(d.msg + ' It is valid for ' + d.mins + ' minutes.', 'ok');
+                    countdown(d.wait || 60);
+                } else {
+                    omsg(d.msg || 'Could not send the code.', 'err');
+                    if (d.wait) { countdown(d.wait); } else { sendBtn.disabled = false; sendBtn.textContent = 'Send Verification Code'; }
+                }
+            }).catch(function () {
+                omsg('Could not send the code. Please try again.', 'err');
+                sendBtn.disabled = false; sendBtn.textContent = 'Send Verification Code';
+            });
+        });
+
+        otpCode.addEventListener('input', function () {
+            otpCode.value = otpCode.value.replace(/\D/g, '').slice(0, OTPLEN);
+            verifyBtn.disabled = otpCode.value.length !== OTPLEN;
+        });
+        otpCode.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); if (!verifyBtn.disabled) { verifyBtn.click(); } }
+        });
+
+        verifyBtn.addEventListener('click', function () {
+            verifyBtn.disabled = true; verifyBtn.textContent = 'Checking...';
+            post({ action: 'verify_otp', code: otpCode.value }).then(function (d) {
+                verifyBtn.textContent = 'Verify Code';
+                if (d.ok) { setVerified(true); return; }
+                omsg(d.msg || 'Wrong code.', 'err');
+                otpCode.value = ''; otpCode.focus();
+                if (d.expired) { otpEntry.hidden = true; clearInterval(cd); sendBtn.disabled = false; sendBtn.textContent = 'Send a New Code'; }
+            }).catch(function () {
+                verifyBtn.textContent = 'Verify Code'; verifyBtn.disabled = false;
+                omsg('Could not check the code. Please try again.', 'err');
+            });
+        });
 
         function fill(u) {
             $('pName').value = u.name;
@@ -423,7 +768,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
                 .then(function (d) {
                     if (mine !== seq) { return; }
                     spinner.classList.remove('on');
-                    if (d.ok) { fill(d.user); setFound(true); msg('User found. Enter your new password below.', 'ok'); }
+                    if (d.ok) {
+                        var wasVerified = verified;
+                        if (lastDev !== v || (!d.verified && wasVerified)) { resetOtpUI(); lastDev = v; }
+                        fill(d.user); setFound(true); setVerified(!!d.verified);
+                        msg(d.verified ? 'User found. Enter your new password below.' : 'User found. Verify your email to continue.', 'ok');
+                    }
                     else { setFound(false); msg(d.msg || 'User not found.', 'err'); }
                 })
                 .catch(function () {
@@ -463,7 +813,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             else if (same) { matchMsg.textContent = 'Passwords match.'; matchMsg.className = 'hint ok'; }
             else { matchMsg.textContent = 'Passwords do not match yet.'; matchMsg.className = 'hint err'; }
             var mailOk = found && $('pEmail').value.trim() !== '' && $('pEmail').checkValidity();
-            btn.disabled = !(found && mailOk && a.length >= MIN && same);
+            btn.disabled = !(found && verified && mailOk && a.length >= MIN && same);
         }
         $('pEmail').addEventListener('input', check);
         pw1.addEventListener('input', check);
