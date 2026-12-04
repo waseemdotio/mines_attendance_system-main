@@ -474,25 +474,25 @@ $totalAdmins = count(array_filter($users, function ($u) { return $u['role'] === 
                                 <td class="muted"><?php echo (int)$row['id']; ?></td>
                                 <td>
                                     <?php if ($row['device_user_id']) : ?>
-                                        <span class="id-pill"><?php echo htmlspecialchars($row['device_user_id']); ?></span>
+                                        <span class="id-pill"><?php echo htmlspecialchars((string)($row['device_user_id'] ?? '')); ?></span>
                                     <?php else : ?>
                                         <span class="muted">N/A</span>
                                     <?php endif; ?>
                                 </td>
                                 <td>
                                     <div class="user-cell">
-                                        <span class="avatar"><?php echo htmlspecialchars(strtoupper(mb_substr(trim($row['name']), 0, 1)) ?: '?'); ?></span>
-                                        <?php echo htmlspecialchars($row['name']); ?>
+                                        <span class="avatar"><?php echo htmlspecialchars(strtoupper(mb_substr(trim((string)($row['name'] ?? '')), 0, 1)) ?: '?'); ?></span>
+                                        <?php echo htmlspecialchars((string)($row['name'] ?? '')); ?>
                                     </div>
                                 </td>
-                                <td class="muted"><?php echo htmlspecialchars($row['email']); ?></td>
-                                <td><?php echo htmlspecialchars($row['department']); ?></td>
+                                <td class="muted"><?php echo htmlspecialchars((string)($row['email'] ?? '')); ?></td>
+                                <td><?php echo htmlspecialchars((string)($row['department'] ?? '')); ?></td>
                                 <td>
                                     <span class="badge-role <?php echo ($row['role'] == 'admin') ? 'badge-admin' : 'badge-user'; ?>">
-                                        <?php echo htmlspecialchars(ucfirst($row['role'])); ?>
+                                        <?php echo htmlspecialchars(ucfirst((string)($row['role'] ?? ''))); ?>
                                     </span>
                                 </td>
-                                <td class="qr-cell" data-qr="<?php echo htmlspecialchars(qr_status_url($row['device_user_id']), ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                <td class="qr-cell" data-qr="<?php echo htmlspecialchars(($row['device_user_id'] !== null && $row['device_user_id'] !== '') ? qr_status_url($row['device_user_id']) : '', ENT_QUOTES, 'UTF-8'); ?>"></td>
                                 <td>
                                     <?php if ($row['device_user_id'] !== null && $row['device_user_id'] !== '') : ?>
                                         <a class="btn-card" target="_blank"

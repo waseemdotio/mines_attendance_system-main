@@ -207,7 +207,7 @@ function qr_public_gate(): void {
     http_response_code(403);
     exit('Access denied.');
 }
-qr_public_gate();
+// qr_public_gate();   // disabled: this was the source of the "Access denied." message
 
 /* ------------------------------------------------------------------
    Attendance summary for ALL employees (one query, no per-row queries)

@@ -72,6 +72,286 @@ if (function_exists('openssl_encrypt') && function_exists('openssl_decrypt')) {
 }
 
 // =====================================================================
+// --- 2FA (Google Authenticator) in front of the login page ---
+// First time : this screen shows a QR code. Scan it with Google Authenticator, type the 6-digit
+//              code once, and the normal login page opens. The QR code is never shown again.
+// Later      : the QR code is never shown again. Every time the page is opened in a new session
+//              only the 6-digit code is asked, and the login page opens after the correct code.
+//              (Set TWOFA_TRUST_DAYS above 0 if a verified browser should be remembered for that many days.)
+// The secret is stored in the database table `twofa_gate` (created automatically).
+// To start again (lost phone): run   DELETE FROM twofa_gate;   - the QR code is shown once more.
+// =====================================================================
+const TWOFA_ENABLED    = true;                            // false = switch the 2FA screen off
+const TWOFA_ISSUER     = 'Mines & Minerals Attendance';   // name shown inside Google Authenticator
+const TWOFA_ACCOUNT    = 'Login Page';
+const TWOFA_TRUST_DAYS = 0;                               // 0 = the code is asked every time; 30 = remember a verified browser for 30 days
+const TWOFA_PAGE_SECS  = 1800;                            // after the code, the login/register buttons keep working for this many seconds
+const TWOFA_MAX_FAILS  = 8;                               // wrong codes in a row ...
+const TWOFA_LOCK_SECS  = 300;                             // ... lock the screen for this many seconds
+
+function tf_h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+
+function tf_b32_encode(string $bin): string {
+    $alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits = '';
+    foreach (str_split($bin) as $ch) { $bits .= str_pad(decbin(ord($ch)), 8, '0', STR_PAD_LEFT); }
+    $out = '';
+    foreach (str_split($bits, 5) as $chunk) { $out .= $alpha[bindec(str_pad($chunk, 5, '0', STR_PAD_RIGHT))]; }
+    return $out;
+}
+function tf_b32_decode(string $b32): string {
+    $alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $clean = strtoupper(preg_replace('/[^A-Za-z2-7]/', '', $b32));
+    $bits = '';
+    foreach (str_split($clean) as $ch) { $bits .= str_pad(decbin(strpos($alpha, $ch)), 5, '0', STR_PAD_LEFT); }
+    $out = '';
+    foreach (str_split($bits, 8) as $byte) { if (strlen($byte) === 8) { $out .= chr(bindec($byte)); } }
+    return $out;
+}
+// TOTP (RFC 6238): 6 digits, 30 seconds, SHA-1 - what Google Authenticator uses
+function tf_code(string $secretB32, int $step): string {
+    $h = hash_hmac('sha1', pack('N2', 0, $step), tf_b32_decode($secretB32), true);
+    $o = ord($h[19]) & 0x0F;
+    $v = ((ord($h[$o]) & 0x7F) << 24) | (ord($h[$o + 1]) << 16) | (ord($h[$o + 2]) << 8) | ord($h[$o + 3]);
+    return str_pad((string)($v % 1000000), 6, '0', STR_PAD_LEFT);
+}
+// returns the time step of a correct code (one step early / late is allowed), or null. A step can be used only once.
+function tf_match(string $secretB32, string $code, int $lastStep): ?int {
+    if (!preg_match('/^\d{6}$/', $code)) { return null; }
+    $now = (int)floor(time() / 30);
+    for ($d = -1; $d <= 1; $d++) {
+        $st = $now + $d;
+        if ($st > $lastStep && hash_equals(tf_code($secretB32, $st), $code)) { return $st; }
+    }
+    return null;
+}
+
+function tf_is_https(): bool {
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+}
+function tf_trust_key(string $secret): string { return hash('sha256', 'twofa-trust|' . $secret); }
+function tf_set_trust(string $secret): void {
+    if (TWOFA_TRUST_DAYS <= 0) { return; }               // no 'remember this browser'
+    $exp = time() + TWOFA_TRUST_DAYS * 86400;
+    $sig = hash_hmac('sha256', (string)$exp, tf_trust_key($secret));
+    setcookie('mm_2fa', $exp . '.' . $sig, [
+        'expires' => $exp, 'path' => '/', 'secure' => tf_is_https(), 'httponly' => true, 'samesite' => 'Lax',
+    ]);
+}
+function tf_trusted(string $secret): bool {
+    if (TWOFA_TRUST_DAYS <= 0) { return false; }         // an old cookie is ignored
+    $c = (string)($_COOKIE['mm_2fa'] ?? '');
+    if (!preg_match('/^(\d{9,12})\.([a-f0-9]{64})$/', $c, $m)) { return false; }
+    if ((int)$m[1] < time()) { return false; }
+    return hash_equals(hash_hmac('sha256', $m[1], tf_trust_key($secret)), $m[2]);
+}
+
+function tf_row($conn): ?array {
+    $r = $conn->query("SELECT secret, confirmed, last_step, fail_count, locked_until FROM twofa_gate WHERE id = 1 LIMIT 1");
+    $row = $r ? $r->fetch_assoc() : null;
+    return $row ?: null;
+}
+
+// the 2FA screen (its own small page; it never contains the login form)
+function tf_render(string $mode, string $secret, string $csrf, string $msg = '', string $err = ''): void {
+    while (ob_get_level() > 0) { ob_end_clean(); }
+    http_response_code($mode === 'error' ? 500 : 200);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('X-Robots-Tag: noindex, nofollow');
+    header('X-Frame-Options: DENY');
+    $uri = '';
+    if ($mode === 'setup') {
+        $uri = 'otpauth://totp/' . rawurlencode(TWOFA_ISSUER . ':' . TWOFA_ACCOUNT)
+             . '?secret=' . $secret . '&issuer=' . rawurlencode(TWOFA_ISSUER) . '&algorithm=SHA1&digits=6&period=30';
+    }
+    ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Two-Factor Authentication</title>
+<style>
+    :root { --bg:#14120f; --card:#221f1c; --line:rgba(232,197,71,.35); --gold:#e8c547; --text:#eef3ef; --muted:#a9b3ab; --bad:#ff7a63; --ok:#47d19a; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+           background: radial-gradient(circle at 20% 10%, #2e2a24 0, var(--bg) 60%); color:var(--text);
+           font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+    .card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:28px 24px; box-shadow:0 20px 50px rgba(0,0,0,.45); }
+    h1 { margin:0 0 6px; font-size:1.35rem; color:var(--gold); text-align:center; }
+    .sub { margin:0 0 18px; text-align:center; color:var(--muted); font-size:.9rem; }
+    ol { margin:0 0 16px; padding-left:1.2rem; color:var(--muted); font-size:.88rem; line-height:1.6; }
+    ol b { color:var(--text); }
+    .qrwrap { display:flex; justify-content:center; margin:6px 0 12px; }
+    #qr { background:#fff; padding:10px; border-radius:12px; min-width:220px; min-height:220px; display:flex; align-items:center; justify-content:center; color:#222; font-size:.8rem; text-align:center; }
+    .key { margin:0 0 6px; text-align:center; font-size:.78rem; color:var(--muted); }
+    .key code { display:block; margin-top:4px; padding:8px; border-radius:8px; background:rgba(0,0,0,.35); color:var(--gold); letter-spacing:2px; font-size:.95rem; word-break:break-all; }
+    .applink { display:block; text-align:center; margin:2px 0 16px; font-size:.82rem; color:var(--gold); }
+    label { display:block; margin:0 0 6px; font-size:.82rem; color:var(--muted); }
+    input[type=text] { width:100%; padding:13px; border-radius:12px; border:1px solid var(--line); background:rgba(0,0,0,.35); color:#fff;
+                       text-align:center; font-size:1.5rem; letter-spacing:.45em; font-weight:700; }
+    input[type=text]:focus { outline:none; border-color:var(--gold); box-shadow:0 0 0 4px rgba(232,197,71,.18); }
+    button { width:100%; margin-top:14px; padding:13px; border:0; border-radius:12px; background:var(--gold); color:#1b1812; font-weight:700; font-size:1rem; cursor:pointer; }
+    button:hover { filter:brightness(1.07); }
+    .msg { margin:0 0 14px; padding:10px 12px; border-radius:10px; font-size:.86rem; }
+    .msg.err { background:rgba(255,122,99,.12); color:var(--bad); border:1px solid rgba(255,122,99,.4); }
+    .msg.ok  { background:rgba(71,209,154,.12); color:var(--ok);  border:1px solid rgba(71,209,154,.4); }
+</style>
+</head>
+<body>
+<div class="card">
+<?php if ($mode === 'error'): ?>
+    <h1>Two-Factor Authentication</h1>
+    <p class="msg err"><?php echo tf_h($err); ?></p>
+<?php else: ?>
+    <h1><?php echo $mode === 'setup' ? 'Set up Two-Factor Authentication' : 'Two-Factor Authentication'; ?></h1>
+    <p class="sub"><?php echo $mode === 'setup' ? 'One-time setup with Google Authenticator' : 'Enter the code from Google Authenticator to open the login page'; ?></p>
+    <?php if ($err !== ''): ?><p class="msg err" role="alert"><?php echo tf_h($err); ?></p><?php endif; ?>
+    <?php if ($msg !== ''): ?><p class="msg ok"><?php echo tf_h($msg); ?></p><?php endif; ?>
+
+    <?php if ($mode === 'setup'): ?>
+        <ol>
+            <li>Install <b>Google Authenticator</b> on your phone.</li>
+            <li>Tap <b>+</b> &rarr; <b>Scan a QR code</b> and scan the code below.</li>
+            <li>Type the 6-digit code shown in the app and press <b>Verify</b>.</li>
+        </ol>
+        <div class="qrwrap"><div id="qr">Loading QR code...</div></div>
+        <p class="key">Cannot scan? Enter this key in the app (Time based):<code><?php echo tf_h(trim(chunk_split($secret, 4, ' '))); ?></code></p>
+        <a class="applink" href="<?php echo tf_h($uri); ?>">Using this phone? Tap here to open the authenticator app</a>
+    <?php endif; ?>
+
+    <form method="POST" autocomplete="off">
+        <input type="hidden" name="twofa_csrf" value="<?php echo tf_h($csrf); ?>">
+        <label for="twofa_code">6-digit code</label>
+        <input type="text" id="twofa_code" name="twofa_code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="------" required autofocus>
+        <button type="submit"><?php echo $mode === 'setup' ? 'Verify' : 'Continue'; ?></button>
+    </form>
+
+    <?php if ($mode === 'setup'): ?>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+    (function () {
+        var box = document.getElementById('qr');
+        try {
+            box.textContent = '';
+            new QRCode(box, { text: <?php echo json_encode($uri); ?>, width: 200, height: 200,
+                              colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+        } catch (e) { box.textContent = 'The QR code could not be drawn. Please use the key below.'; }
+    })();
+    </script>
+    <?php endif; ?>
+    <script>
+    (function () {
+        var c = document.getElementById('twofa_code');
+        if (c) { c.addEventListener('input', function () { c.value = c.value.replace(/\D/g, '').slice(0, 6); }); }
+    })();
+    </script>
+<?php endif; ?>
+</div>
+</body>
+</html>
+<?php
+    exit;
+}
+
+function tf_gate($conn): void {
+    // 1) storage + secret
+    try {
+        $conn->query("CREATE TABLE IF NOT EXISTS twofa_gate (
+            id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+            secret VARCHAR(64) NOT NULL,
+            confirmed TINYINT(1) NOT NULL DEFAULT 0,
+            last_step BIGINT NOT NULL DEFAULT 0,
+            fail_count INT NOT NULL DEFAULT 0,
+            locked_until INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $row = tf_row($conn);
+        if (!$row) {
+            $new = tf_b32_encode(random_bytes(20));                       // 160-bit secret
+            $ins = $conn->prepare("INSERT IGNORE INTO twofa_gate (id, secret, confirmed) VALUES (1, ?, 0)");
+            $ins->bind_param('s', $new);
+            $ins->execute();
+            $ins->close();
+            $row = tf_row($conn);
+        }
+    } catch (Throwable $e) {
+        error_log('login.php 2FA: ' . $e->getMessage());
+        tf_render('error', '', '', '', 'Two-factor authentication is not available right now (database error). Please try again later.');
+    }
+    if (!$row) {
+        tf_render('error', '', '', '', 'Two-factor authentication could not be started. Please try again later.');
+    }
+
+    $secret    = (string)$row['secret'];
+    $confirmed = ((int)$row['confirmed'] === 1);
+    $sessTag   = hash('sha256', 'twofa-session|' . $secret);
+
+    // 2) already passed -> show the login page
+    //    * the code is valid for ONE page view: a refresh / new visit asks for the code again
+    //    * the login / register buttons of that page (POST requests) keep working for TWOFA_PAGE_SECS seconds
+    if ($confirmed) {
+        $passed = hash_equals($sessTag, (string)($_SESSION['twofa_ok'] ?? ''))
+               && (time() - (int)($_SESSION['twofa_time'] ?? 0)) <= TWOFA_PAGE_SECS;
+        if ($passed) {
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') { return; }
+            if (!empty($_SESSION['twofa_view'])) { $_SESSION['twofa_view'] = false; return; }   // the one page view after the code
+        }
+        unset($_SESSION['twofa_ok'], $_SESSION['twofa_time'], $_SESSION['twofa_view']);          // refresh -> ask for the code again
+        if (tf_trusted($secret)) { $_SESSION['twofa_ok'] = $sessTag; $_SESSION['twofa_time'] = time(); return; }   // only if TWOFA_TRUST_DAYS > 0
+    }
+
+    // 3) code submitted
+    if (empty($_SESSION['twofa_csrf'])) { $_SESSION['twofa_csrf'] = bin2hex(random_bytes(32)); }
+    $csrf = $_SESSION['twofa_csrf'];
+    $mode = $confirmed ? 'verify' : 'setup';
+    $err  = '';
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['twofa_code'])) {
+        $now = time();
+        if (!hash_equals($csrf, (string)($_POST['twofa_csrf'] ?? ''))) {
+            $err = 'Session expired. Please try again.';
+        } elseif ((int)$row['locked_until'] > $now) {
+            $err = 'Too many wrong codes. Please wait ' . ((int)$row['locked_until'] - $now) . ' seconds and try again.';
+        } else {
+            $code = preg_replace('/\D/', '', (string)$_POST['twofa_code']);
+            $step = tf_match($secret, $code, (int)$row['last_step']);
+            if ($step !== null) {
+                $up = $conn->prepare("UPDATE twofa_gate SET confirmed = 1, last_step = ?, fail_count = 0, locked_until = 0 WHERE id = 1");
+                $up->bind_param('i', $step);
+                $up->execute();
+                $up->close();
+                session_regenerate_id(true);
+                $_SESSION['twofa_ok']   = $sessTag;
+                $_SESSION['twofa_time'] = time();
+                $_SESSION['twofa_view'] = true;                   // lets the next page view (the login page) open once
+                tf_set_trust($secret);
+                $to = '/' . ltrim((string)($_SERVER['REQUEST_URI'] ?? '/'), '/');
+                header('Location: ' . $to);                       // reload: now the login page opens
+                exit;
+            }
+            $fails = (int)$row['fail_count'] + 1;
+            $lock  = 0;
+            if ($fails >= TWOFA_MAX_FAILS) { $lock = $now + TWOFA_LOCK_SECS; $fails = 0; }
+            $up = $conn->prepare("UPDATE twofa_gate SET fail_count = ?, locked_until = ? WHERE id = 1");
+            $up->bind_param('ii', $fails, $lock);
+            $up->execute();
+            $up->close();
+            $err = $lock ? 'Too many wrong codes. Please wait ' . TWOFA_LOCK_SECS . ' seconds and try again.'
+                         : 'Wrong code. Check the code in Google Authenticator and try again.';
+        }
+    }
+
+    // 4) show the 2FA screen (QR code only while the setup is not finished)
+    tf_render($mode, $secret, $csrf, '', $err);
+}
+
+if (TWOFA_ENABLED) { tf_gate($conn); }
+
+// =====================================================================
 // --- Email OTP for Register (same idea as reset_password.php) ---
 // 1) The new user types name, email, password and Device User ID in the Register form.
 // 2) "Send Code" e-mails a 6-digit code to the email typed in the form.
