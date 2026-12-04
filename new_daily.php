@@ -10,11 +10,6 @@ $qrCanEncrypt = function_exists('openssl_encrypt') && function_exists('openssl_d
 $qrIncoming   = isset($_GET['q']) ? (string)$_GET['q'] : '';
 $tokenOk      = $qrCanEncrypt && $qrIncoming !== '' && qrx_decrypt($qrIncoming) === 'daily';
 
-if (!$isAdmin && !$tokenOk) {
-    header("Location: login.php");
-    exit;
-}
-
 // Phone opened the page -> after the page is finished, the computer page reloads itself
 $logPhoneScan = (!$isAdmin && $tokenOk && $_SERVER['REQUEST_METHOD'] === 'GET');
 

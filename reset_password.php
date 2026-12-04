@@ -60,6 +60,49 @@ function rp_find_user($conn, $deviceId) {
 }
 
 /* ------------------------------------------------------------------
+   AJAX: step 1 - the user types the email. If it belongs to an account the answer says
+   whether it is an admin or an employee. Only an admin may continue (the Device User ID
+   of an admin is returned so the next steps can run exactly as before).
+------------------------------------------------------------------- */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'lookup_email') {
+    header('Content-Type: application/json; charset=utf-8');
+
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'msg' => 'Session expired. Please reload the page.']);
+        exit;
+    }
+    $mail = trim((string)($_POST['email'] ?? ''));
+    if ($mail === '' || strlen($mail) > 255 || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+        echo json_encode(['ok' => false, 'msg' => 'Please enter a valid email address.']);
+        exit;
+    }
+    try {
+        $stmt = $conn->prepare("SELECT device_user_id, role FROM users WHERE email = ? LIMIT 1");
+        $stmt->bind_param('s', $mail);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+    } catch (Throwable $e) {
+        echo json_encode(['ok' => false, 'msg' => 'Database error. Please try again.']);
+        exit;
+    }
+    if (!$row) {
+        echo json_encode(['ok' => false, 'msg' => 'No account was found with this email.']);
+        exit;
+    }
+    $isAdmin = (strtolower((string)$row['role']) === 'admin');
+    echo json_encode([
+        'ok'             => true,
+        'role'           => $isAdmin ? 'admin' : 'employee',
+        'allowed'        => $isAdmin,
+        // the Device User ID is given out only for an admin (it is needed for the next steps)
+        'device_user_id' => ($isAdmin && $row['device_user_id'] !== null) ? (string)$row['device_user_id'] : '',
+    ]);
+    exit;
+}
+
+/* ------------------------------------------------------------------
    AJAX: find the user while the Device User ID is typed (autofill)
 ------------------------------------------------------------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'lookup') {
@@ -83,6 +126,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'looku
     }
     if (!$u) {
         echo json_encode(['ok' => false, 'msg' => 'No user found with this Device User ID.']);
+        exit;
+    }
+    if (strtolower((string)$u['role']) !== 'admin') {
+        echo json_encode(['ok' => false, 'msg' => 'Password reset is available for admin accounts only.']);
         exit;
     }
     echo json_encode(['ok' => true, 'user' => [
@@ -223,6 +270,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), 
     if (!$u) {
         rp_json(['ok' => false, 'msg' => 'No user found with this Device User ID.']);
     }
+    if (strtolower((string)$u['role']) !== 'admin') {
+        rp_json(['ok' => false, 'msg' => 'Password reset is available for admin accounts only.']);
+    }
     $uid = (int)$u['id'];
     $otp = $_SESSION['rp_otp'] ?? null;
     if ($otp && (int)$otp['uid'] !== $uid) { $otp = null; }      // code belongs to another user
@@ -325,6 +375,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             $u = rp_find_user($conn, (int)$devValue);
             if (!$u) {
                 $error = 'No user found with this Device User ID.';
+            } elseif (strtolower((string)$u['role']) !== 'admin') {
+                $error = 'Password reset is available for admin accounts only.';
             } elseif (!rp_otp_ok($u)) {
                 $error = 'Please verify your email with the code first (the code may have expired).';
             } else {
@@ -436,6 +488,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8rem; }
         .span2 { grid-column: 1 / -1; }
         .tags { display: block; margin-bottom: .95rem; }
+        .roleline { display: flex; align-items: center; gap: .6rem; margin: -.2rem 0 1rem; font-size: .9rem; color: var(--muted); }
+        .roleline[hidden], #devWrap[hidden] { display: none; }
         .badge { display: inline-flex; align-items: center; gap: .4rem; padding: .38rem .85rem; border-radius: 999px; font-weight: 700; font-size: .84rem; border: 1px solid transparent; }
         .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         .role-admin    { color: var(--gold); background: rgba(232, 197, 71, .12); border-color: rgba(232, 197, 71, .45); }
@@ -538,17 +592,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         <input type="hidden" name="action" value="reset">
         <input type="hidden" name="csrf" id="csrf" value="<?php echo rp_h($csrf); ?>">
 
-        <!-- 1. Device User ID -->
+        <!-- 1. Your email: it tells whether the account is an admin or an employee -->
         <div class="field">
-            <label for="devId">Device User ID</label>
-            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input type="text" id="devId" name="device_user_id" inputmode="numeric" maxlength="10" required autofocus
-                   placeholder="Enter your Device User ID" value="<?php echo rp_h($devValue); ?>">
+            <label for="lookupEmail">Your Email</label>
+            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>
+            <input type="email" id="lookupEmail" maxlength="255" autocomplete="email" required autofocus
+                   placeholder="Enter your registered email address">
             <span class="spinner" id="spinner"></span>
         </div>
-        <div class="hint" id="lookupMsg" aria-live="polite"></div>
+        <div class="hint" id="emailMsg" aria-live="polite"></div>
+        <div class="roleline" id="roleLine" hidden>
+            <span>You are</span> <span class="badge" id="roleBadge"></span>
+        </div>
 
-        <!-- 2. User information (filled in automatically, cannot be edited) -->
+        <!-- 2. Device User ID (filled in automatically for an admin) -->
+        <div id="devWrap" hidden>
+            <div class="field">
+                <label for="devId">Device User ID</label>
+                <input type="text" id="devId" name="device_user_id" inputmode="numeric" maxlength="10" required readonly tabindex="-1"
+                       value="<?php echo rp_h($devValue); ?>">
+            </div>
+            <div class="hint" id="lookupMsg" aria-live="polite"></div>
+        </div>
+
+        <!-- 3. User information (filled in automatically, cannot be edited) -->
         <div class="profile" id="profile" hidden>
             <p class="title">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
@@ -634,6 +701,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         var MIN = <?php echo (int)MIN_PASSWORD_LENGTH; ?>;
         var $ = function (id) { return document.getElementById(id); };
         var dev = $('devId'), spinner = $('spinner'), lookupMsg = $('lookupMsg'), profile = $('profile'),
+            idEmail = $('lookupEmail'), emailMsg = $('emailMsg'), roleLine = $('roleLine'), roleBadge = $('roleBadge'), devWrap = $('devWrap'),
             pwBox = $('pwBox'), pw1 = $('pw1'), pw2 = $('pw2'), btn = $('submitBtn'),
             meter = $('meter'), meterLabel = $('meterLabel'), matchMsg = $('matchMsg');
         var OTPLEN = <?php echo (int)OTP_LENGTH; ?>;
@@ -641,6 +709,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             verifyBtn = $('verifyOtpBtn'), otpMsg = $('otpMsg'), otpNote = $('otpNote');
         var found = false, verified = false, timer = null, seq = 0, lastDev = '', cd = null;
         var keepEmail = <?php echo json_encode($emailValue, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;   // email typed before an error reload
+
+        function emsg(text, kind) { emailMsg.textContent = text; emailMsg.className = 'hint' + (kind ? ' ' + kind : ''); }
+        function showRole(role) {
+            roleLine.hidden = !role;
+            if (!role) { return; }
+            roleBadge.textContent = role === 'admin' ? 'Admin' : 'Employee';
+            roleBadge.className = 'badge ' + (role === 'admin' ? 'role-admin' : 'role-employee');
+        }
 
         function msg(text, kind) { lookupMsg.textContent = text; lookupMsg.className = 'hint' + (kind ? ' ' + kind : ''); }
 
@@ -744,6 +820,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             $('pEmail').value = keepEmail !== '' ? keepEmail : (u.email || '');
             keepEmail = '';
             $('pDept').value = u.department || '-';
+            if (u.email) { idEmail.value = u.email; }       // the registered email (page reloaded after an error)
+            showRole(u.role);
             var role = $('pRole'), st = $('pStatus');
             role.textContent = u.role;
             role.className = 'badge ' + (u.role === 'admin' ? 'role-admin' : 'role-employee');
@@ -783,6 +861,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
                     msg('Could not search. Please try again.', 'err');
                 });
         }
+
+        // step 1: email -> admin or employee
+        var eseq = 0, etimer = null;
+        function resetToStart() {
+            dev.value = ''; devWrap.hidden = true; showRole('');
+            setFound(false); msg('');
+        }
+        function lookupEmail() {
+            var v = idEmail.value.trim();
+            if (v === '') { eseq++; spinner.classList.remove('on'); resetToStart(); emsg(''); return; }
+            if (!idEmail.checkValidity()) { eseq++; spinner.classList.remove('on'); resetToStart(); emsg('Please enter a valid email address.', 'err'); return; }
+            var mine = ++eseq;
+            spinner.classList.add('on');
+            var body = new URLSearchParams();
+            body.set('action', 'lookup_email');
+            body.set('csrf', $('csrf').value);
+            body.set('email', v);
+            fetch(location.pathname, { method: 'POST', body: body, credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (mine !== eseq) { return; }
+                    spinner.classList.remove('on');
+                    if (!d.ok) { resetToStart(); emsg(d.msg || 'Account not found.', 'err'); return; }
+                    showRole(d.role);
+                    if (d.allowed && d.device_user_id) {
+                        emsg('Admin account found. Continue below.', 'ok');
+                        devWrap.hidden = false;
+                        dev.value = d.device_user_id;
+                        lookup();                       // from here the steps are the same as before
+                    } else {
+                        dev.value = ''; devWrap.hidden = true; setFound(false); msg('');
+                        emsg('This is an employee account. Password reset is available for admin accounts only - please contact your administrator.', 'err');
+                    }
+                })
+                .catch(function () {
+                    if (mine !== eseq) { return; }
+                    spinner.classList.remove('on');
+                    resetToStart();
+                    emsg('Could not search. Please try again.', 'err');
+                });
+        }
+        idEmail.addEventListener('input', function () {
+            clearTimeout(etimer);
+            etimer = setTimeout(lookupEmail, 500);
+        });
+        idEmail.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); clearTimeout(etimer); lookupEmail(); }
+        });
 
         dev.addEventListener('input', function () {
             dev.value = dev.value.replace(/\D/g, '');          // digits only
@@ -836,7 +962,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         });
 
         // page reloaded after an error: look the user up again
-        if (dev.value.trim() !== '') { lookup(); }
+        if (dev.value.trim() !== '') { devWrap.hidden = false; lookup(); }
     })();
     </script>
 

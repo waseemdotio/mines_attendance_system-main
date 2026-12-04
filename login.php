@@ -71,12 +71,252 @@ if (function_exists('openssl_encrypt') && function_exists('openssl_decrypt')) {
     }
 }
 
+// =====================================================================
+// --- Email OTP for Register (same idea as reset_password.php) ---
+// 1) The new user types name, email, password and Device User ID in the Register form.
+// 2) "Send Code" e-mails a 6-digit code to the email typed in the form.
+// 3) The user enters the code. Only after it is correct does the Register button work,
+//    and the server checks the same thing again before the new user is created.
+// =====================================================================
+const REG_OTP_LENGTH       = 6;     // digits in the code
+const REG_OTP_TTL          = 600;   // code is valid for 10 minutes
+const REG_OTP_MAX_TRIES    = 5;     // wrong attempts allowed per code
+const REG_OTP_RESEND_WAIT  = 60;    // seconds before a new code can be requested
+const REG_OTP_MAX_SENDS    = 5;     // max codes per hour (per browser session)
+const REG_OTP_VERIFIED_TTL = 900;   // after a correct code the user has 15 minutes to press Register
+const REG_MAIL_FROM_NAME   = 'Mines & Minerals Department';
+
+// ---- SMTP (how the email is sent) - same account as reset_password.php ----
+// Leave REG_SMTP_HOST empty ('') to use PHP mail() instead (works only on a configured hosting server).
+const REG_SMTP_HOST        = 'smtp.gmail.com';
+const REG_SMTP_PORT        = 587;                    // 587 with 'tls'  |  465 with 'ssl'
+const REG_SMTP_SECURE      = 'tls';                  // 'tls' (STARTTLS), 'ssl', or '' for none
+const REG_SMTP_USER        = 'wn954612@gmail.com';
+const REG_SMTP_PASS        = 'kfbslhzjqmgadykh';     // Gmail App Password
+const REG_MAIL_FROM        = 'wn954612@gmail.com';   // for Gmail this must be the same as REG_SMTP_USER
+const REG_SMTP_VERIFY_PEER = true;                   // "TLS handshake failed" on XAMPP -> set false for local testing only
+const REG_SMTP_DEBUG       = true;                   // true = show the real error on the page (set false when live)
+
+if (empty($_SESSION['reg_csrf'])) {
+    $_SESSION['reg_csrf'] = bin2hex(random_bytes(32));
+}
+$regCsrf = $_SESSION['reg_csrf'];
+
+function rg_json($arr, $code = 200) {
+    while (ob_get_level() > 0) { ob_end_clean(); }
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($arr);
+    exit;
+}
+function rg_h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+
+// ab***@gmail.com
+function rg_mask_email($e) {
+    $p = explode('@', (string)$e, 2);
+    if (count($p) !== 2) { return '***'; }
+    $l = $p[0];
+    return substr($l, 0, min(2, strlen($l))) . str_repeat('*', max(1, strlen($l) - 2)) . '@' . $p[1];
+}
+
+// ---- minimal SMTP client (no library needed) ----
+function rg_smtp_reply($fp) {
+    $data = '';
+    while (($line = fgets($fp, 515)) !== false) {
+        $data .= $line;
+        if (strlen($line) < 4 || $line[3] === ' ') { break; }
+    }
+    return $data;
+}
+function rg_smtp_cmd($fp, $cmd, array $okCodes, &$err, $label) {
+    if ($cmd !== null) { fwrite($fp, $cmd . "\r\n"); }
+    $r = rg_smtp_reply($fp);
+    if ($r === '' || !in_array(substr($r, 0, 3), $okCodes, true)) {
+        $err = $label . ': ' . ($r === '' ? 'no reply (timeout)' : trim($r));
+        return false;
+    }
+    return true;
+}
+function rg_smtp_send($to, $subject, $html, &$err) {
+    $err = '';
+    $v   = REG_SMTP_VERIFY_PEER;
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => $v, 'verify_peer_name' => $v, 'allow_self_signed' => !$v]]);
+    $fp  = @stream_socket_client((REG_SMTP_SECURE === 'ssl' ? 'ssl://' : 'tcp://') . REG_SMTP_HOST . ':' . REG_SMTP_PORT,
+                                 $en, $es, 15, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) { $err = 'Cannot connect to ' . REG_SMTP_HOST . ':' . REG_SMTP_PORT . ' - ' . $es . ' (' . $en . ')'; return false; }
+    stream_set_timeout($fp, 15);
+    $ok = false;
+    do {
+        if (!rg_smtp_cmd($fp, null, ['220'], $err, 'greeting')) { break; }
+        if (!rg_smtp_cmd($fp, 'EHLO localhost', ['250'], $err, 'EHLO')) { break; }
+        if (REG_SMTP_SECURE === 'tls') {
+            if (!rg_smtp_cmd($fp, 'STARTTLS', ['220'], $err, 'STARTTLS')) { break; }
+            if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                $err = 'TLS handshake failed (enable extension=openssl in php.ini, or set REG_SMTP_VERIFY_PEER to false for local testing)';
+                break;
+            }
+            if (!rg_smtp_cmd($fp, 'EHLO localhost', ['250'], $err, 'EHLO')) { break; }
+        }
+        if (REG_SMTP_USER !== '') {
+            if (!rg_smtp_cmd($fp, 'AUTH LOGIN', ['334'], $err, 'AUTH')) { break; }
+            if (!rg_smtp_cmd($fp, base64_encode(REG_SMTP_USER), ['334'], $err, 'username')) { break; }
+            if (!rg_smtp_cmd($fp, base64_encode(REG_SMTP_PASS), ['235'], $err, 'login failed')) { break; }
+        }
+        if (!rg_smtp_cmd($fp, 'MAIL FROM:<' . REG_MAIL_FROM . '>', ['250'], $err, 'MAIL FROM')) { break; }
+        if (!rg_smtp_cmd($fp, 'RCPT TO:<' . $to . '>', ['250', '251'], $err, 'RCPT TO')) { break; }
+        if (!rg_smtp_cmd($fp, 'DATA', ['354'], $err, 'DATA')) { break; }
+        $msg = 'Date: ' . date('r') . "\r\n"
+             . 'From: =?UTF-8?B?' . base64_encode(REG_MAIL_FROM_NAME) . '?= <' . REG_MAIL_FROM . ">\r\n"
+             . 'To: <' . $to . ">\r\n"
+             . 'Subject: =?UTF-8?B?' . base64_encode($subject) . "?=\r\n"
+             . 'Message-ID: <' . bin2hex(random_bytes(8)) . '@' . REG_SMTP_HOST . ">\r\n"
+             . "MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . chunk_split(base64_encode($html));
+        fwrite($fp, $msg . "\r\n.\r\n");
+        if (!rg_smtp_cmd($fp, null, ['250'], $err, 'message rejected')) { break; }
+        $ok = true;
+    } while (false);
+    if ($ok) { @fwrite($fp, "QUIT\r\n"); }
+    @fclose($fp);
+    return $ok;
+}
+
+// Sends the code (SMTP if REG_SMTP_HOST is set, otherwise PHP mail()). $err gets the reason when it fails.
+function rg_send_otp_mail($to, $name, $code, &$err = '') {
+    $mins    = (int)(REG_OTP_TTL / 60);
+    $subject = 'Your registration verification code: ' . $code;
+    $body = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#222">'
+          . '<p>Hello ' . rg_h($name !== '' ? $name : 'there') . ',</p>'
+          . '<p>Your email verification code for creating a new account is:</p>'
+          . '<p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:12px 0">' . rg_h($code) . '</p>'
+          . '<p>This code is valid for ' . $mins . ' minutes. If you did not ask for it, ignore this email and do not share the code with anyone.</p>'
+          . '<p style="color:#777;font-size:12px">Online Attendance Monitoring System</p></div>';
+    if (REG_SMTP_HOST !== '') {
+        return rg_smtp_send($to, $subject, $body, $err);
+    }
+    $headers  = "MIME-Version: 1.0\r\n";
+    $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
+    $headers .= 'From: ' . REG_MAIL_FROM_NAME . ' <' . REG_MAIL_FROM . ">\r\n";
+    $sent = @mail($to, $subject, $body, $headers);
+    if (!$sent) { $err = 'PHP mail() failed - set REG_SMTP_HOST and REG_SMTP_USER/REG_SMTP_PASS at the top of the register section of login.php.'; }
+    return $sent;
+}
+
+// true when this exact email passed the OTP check in this session and the time window is still open
+function rg_otp_ok($email) {
+    $o = $_SESSION['reg_otp'] ?? null;
+    return $o && !empty($o['verified'])
+        && hash_equals((string)$o['email'], strtolower((string)$email))
+        && time() <= (int)($o['verified_until'] ?? 0);
+}
+
+// AJAX: send the code / check the code
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['reg_send_otp', 'reg_verify_otp'], true)) {
+    $act = $_POST['action'];
+
+    if (!hash_equals($regCsrf, (string)($_POST['csrf'] ?? ''))) {
+        rg_json(['ok' => false, 'msg' => 'Session expired. Please reload the page.'], 403);
+    }
+    $mail = trim((string)($_POST['email'] ?? ''));
+    if ($mail === '' || strlen($mail) > 255 || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+        rg_json(['ok' => false, 'msg' => 'Please enter a valid email address.']);
+    }
+    $mailKey = strtolower($mail);
+    $otp  = $_SESSION['reg_otp'] ?? null;
+    if ($otp && !hash_equals((string)$otp['email'], $mailKey)) { $otp = null; }   // code belongs to another email
+
+    /* ---- send a new code ---- */
+    if ($act === 'reg_send_otp') {
+        $regName = trim((string)($_POST['name'] ?? ''));
+
+        // do not waste an e-mail on an address that is already registered
+        // (the Device User ID is checked later, when the verified user presses Register)
+        $chk = mysqli_prepare($conn, "SELECT id FROM users WHERE email = ? LIMIT 1");
+        mysqli_stmt_bind_param($chk, "s", $mail);
+        mysqli_stmt_execute($chk);
+        mysqli_stmt_store_result($chk);
+        $exists = mysqli_stmt_num_rows($chk) > 0;
+        mysqli_stmt_close($chk);
+        if ($exists) {
+            rg_json(['ok' => false, 'msg' => 'This email is already registered!']);
+        }
+
+        // resend / hourly limits are counted per browser session (not per email, so changing the email does not reset them)
+        $meta = $_SESSION['reg_otp_meta'] ?? ['first' => time(), 'sends' => 0, 'sent_at' => 0];
+        $wait = REG_OTP_RESEND_WAIT - (time() - (int)$meta['sent_at']);
+        if ($wait > 0) {
+            rg_json(['ok' => false, 'wait' => $wait, 'msg' => 'Please wait ' . $wait . ' seconds before asking for a new code.']);
+        }
+        if (time() - (int)$meta['first'] >= 3600) { $meta['first'] = time(); $meta['sends'] = 0; }
+        if ((int)$meta['sends'] >= REG_OTP_MAX_SENDS) {
+            rg_json(['ok' => false, 'msg' => 'Too many codes requested. Please try again after some time.']);
+        }
+
+        $code = str_pad((string)random_int(0, (10 ** REG_OTP_LENGTH) - 1), REG_OTP_LENGTH, '0', STR_PAD_LEFT);
+        $_SESSION['reg_otp'] = [
+            'email' => $mailKey, 'hash' => password_hash($code, PASSWORD_DEFAULT),
+            'exp' => time() + REG_OTP_TTL, 'tries' => 0, 'verified' => false,
+        ];
+        $meta['sent_at'] = time();
+        $meta['sends']   = (int)$meta['sends'] + 1;
+        $_SESSION['reg_otp_meta'] = $meta;
+
+        $why = '';
+        if (!rg_send_otp_mail($mail, $regName, $code, $why)) {
+            unset($_SESSION['reg_otp']);
+            $_SESSION['reg_otp_meta']['sent_at'] = 0;   // a failed send must not lock the user out for a minute
+            $_SESSION['reg_otp_meta']['sends']   = max(0, (int)$_SESSION['reg_otp_meta']['sends'] - 1);
+            error_log('login.php: could not send register OTP mail - ' . $why);
+            rg_json(['ok' => false, 'msg' => 'Could not send the email. Please check the address and try again.'
+                                           . (REG_SMTP_DEBUG ? ' [' . $why . ']' : '')]);
+        }
+        rg_json(['ok' => true, 'wait' => REG_OTP_RESEND_WAIT, 'mins' => (int)(REG_OTP_TTL / 60),
+                 'msg' => 'A ' . REG_OTP_LENGTH . '-digit code was sent to ' . rg_mask_email($mail) . '.']);
+    }
+
+    /* ---- check the code ---- */
+    $code = trim((string)($_POST['code'] ?? ''));
+    if (!$otp) {
+        rg_json(['ok' => false, 'msg' => 'Please request a verification code first.']);
+    }
+    if (!empty($otp['verified'])) {
+        rg_json(['ok' => true, 'msg' => 'Email already verified.']);
+    }
+    if (time() > (int)$otp['exp']) {
+        unset($_SESSION['reg_otp']);
+        rg_json(['ok' => false, 'expired' => true, 'msg' => 'This code has expired. Please request a new one.']);
+    }
+    if (!preg_match('/^\d{' . REG_OTP_LENGTH . '}$/', $code)) {
+        rg_json(['ok' => false, 'msg' => 'Enter the ' . REG_OTP_LENGTH . '-digit code.']);
+    }
+    $otp['tries']++;
+    if (password_verify($code, $otp['hash'])) {
+        $otp['verified'] = true;
+        $otp['hash'] = '';
+        $otp['verified_until'] = time() + REG_OTP_VERIFIED_TTL;
+        $_SESSION['reg_otp'] = $otp;
+        rg_json(['ok' => true, 'msg' => 'Email verified. You can now press Register.']);
+    }
+    if ($otp['tries'] >= REG_OTP_MAX_TRIES) {
+        unset($_SESSION['reg_otp']);
+        rg_json(['ok' => false, 'expired' => true, 'msg' => 'Too many wrong attempts. Please request a new code.']);
+    }
+    $_SESSION['reg_otp'] = $otp;
+    rg_json(['ok' => false, 'msg' => 'Wrong code. ' . (REG_OTP_MAX_TRIES - $otp['tries']) . ' attempt(s) left.']);
+}
+
+// values kept in the Register form after a failed attempt
+$regName = $regEmail = $regDevId = '';
+$regFailed = false;
+
 // --- Registration Handling ---
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
     $name = $_POST['name'];
-    $email = $_POST['email'];
+    $email = trim((string)$_POST['email']);
     $password = $_POST['password'];
     $device_user_id = $_POST['device_user_id']; // Get device_user_id from form
+    $regName = (string)$name; $regEmail = $email; $regDevId = (string)$device_user_id;
 
     if (empty($name) || empty($email) || empty($password) || empty($device_user_id)) { 
         $error = "All fields are required, including Device User ID.";
@@ -84,6 +324,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
         $error = "Invalid email format.";
     } elseif (!is_numeric($device_user_id)) {
         $error = "Device User ID must be a numeric value.";
+    } elseif (!rg_otp_ok($email)) {
+        $error = "Please verify your email with the code first (the code may have expired).";
     } else {
         // Check if email or device_user_id already exists
         $checkStmt = mysqli_prepare($conn, "SELECT id FROM users WHERE email = ? OR device_user_id = ?");
@@ -100,6 +342,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
 
             if (mysqli_stmt_execute($insertStmt)) {
                 $success = "Registration successful! You can now log in.";
+                unset($_SESSION['reg_otp']);                           // the code can be used only once
+                $_SESSION['reg_csrf'] = bin2hex(random_bytes(32));     // new token after success
+                $regCsrf = $_SESSION['reg_csrf'];
+                $regName = $regEmail = $regDevId = '';
             } else {
                 $error = "Registration failed! Please try again.";
             }
@@ -108,6 +354,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
         mysqli_stmt_close($checkStmt);
     }
 }
+
+$regFailed = ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register']) && $error !== '');
 
 // --- Login Handling ---
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
@@ -250,6 +498,21 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         .hidden {
             display: none;
         }
+        /* ---------- Register: email verification ---------- */
+        .reg-email-row { display: flex; gap: 8px; }
+        .reg-email-row .form-control { flex: 1 1 auto; min-width: 0; }
+        .reg-email-row .btn { flex: 0 0 auto; white-space: nowrap; font-weight: 600; }
+        .reg-otp-box {
+            margin-top: 10px;
+            padding: 10px;
+            border: 1px dashed rgba(232, 197, 71, 0.55);
+            border-radius: 8px;
+        }
+        .reg-otp-box .form-control { letter-spacing: 6px; text-align: center; font-weight: 700; }
+        .reg-msg { font-size: 0.85rem; margin-top: 6px; }
+        .reg-msg.ok  { color: #47d19a; }
+        .reg-msg.err { color: #ff7a63; }
+        #reg-submit:disabled { opacity: 0.55; cursor: not-allowed; }
         /* ---------- Floating QR button (right side of the screen) ---------- */
         .qr-fab-wrap {
             position: fixed;
@@ -442,25 +705,37 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         <?php endif; ?>
     </form>
 
-    <form id="register-form" class="hidden" method="POST">
+    <form id="register-form" class="hidden" method="POST" autocomplete="off">
         <h4 class="text-center">Register</h4>
         <div class="mb-3">
             <label for="reg_name">Full Name</label>
-            <input type="text" name="name" id="reg_name" class="form-control" required>
+            <input type="text" name="name" id="reg_name" class="form-control" value="<?= rg_h($regName) ?>" required>
         </div>
         <div class="mb-3">
             <label for="reg_email">Email</label>
-            <input type="email" name="email" id="reg_email" class="form-control" required>
+            <div class="reg-email-row">
+                <input type="email" name="email" id="reg_email" class="form-control" value="<?= rg_h($regEmail) ?>" required>
+                <button type="button" id="reg-send" class="btn btn-outline-gold">Send Code</button>
+            </div>
+            <div id="reg-otp-box" class="reg-otp-box hidden">
+                <label for="reg_code">Verification code</label>
+                <div class="reg-email-row">
+                    <input type="text" id="reg_code" class="form-control" inputmode="numeric" autocomplete="one-time-code"
+                           maxlength="<?= (int)REG_OTP_LENGTH ?>" placeholder="------">
+                    <button type="button" id="reg-verify" class="btn btn-gold">Verify</button>
+                </div>
+            </div>
+            <div id="reg-msg" class="reg-msg" role="status" aria-live="polite"></div>
         </div>
         <div class="mb-3">
             <label for="reg_password">Password</label>
-            <input type="password" name="password" id="reg_password" class="form-control" required>
+            <input type="password" name="password" id="reg_password" class="form-control" required disabled>
         </div>
         <div class="mb-3">
             <label for="reg_device_user_id">Device User ID</label>
-            <input type="number" name="device_user_id" id="reg_device_user_id" class="form-control" required>
+            <input type="number" name="device_user_id" id="reg_device_user_id" class="form-control" value="<?= rg_h($regDevId) ?>" required disabled>
         </div>
-        <button type="submit" name="register" class="btn btn-gold w-100">Register</button>
+        <button type="submit" name="register" id="reg-submit" class="btn btn-gold w-100" disabled>Register</button>
     </form>
 
 </div>
@@ -505,6 +780,101 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         document.getElementById('btn-register').className = 'btn btn-gold';
         document.getElementById('btn-login').className = 'btn btn-outline-gold';
     }
+</script>
+<script>
+/* Register: e-mail verification code (server checks everything again, this only drives the screen) */
+(function () {
+    var csrf = <?= json_encode($regCsrf) ?>;
+    var otpLen = <?= (int)REG_OTP_LENGTH ?>;
+    var verifiedEmail = <?= json_encode(rg_otp_ok($regEmail) ? strtolower($regEmail) : '') ?>;
+    var emailEl = document.getElementById('reg_email');
+    var sendBtn = document.getElementById('reg-send');
+    var verBtn  = document.getElementById('reg-verify');
+    var codeEl  = document.getElementById('reg_code');
+    var boxEl   = document.getElementById('reg-otp-box');
+    var msgEl   = document.getElementById('reg-msg');
+    var subBtn  = document.getElementById('reg-submit');
+    var timer = null;
+
+    function say(text, ok) { msgEl.textContent = text || ''; msgEl.className = 'reg-msg' + (text ? (ok ? ' ok' : ' err') : ''); }
+    function isVerified() { return verifiedEmail !== '' && emailEl.value.trim().toLowerCase() === verifiedEmail; }
+    var passEl = document.getElementById('reg_password');
+    var devEl  = document.getElementById('reg_device_user_id');
+    function refresh() {
+        var ok = isVerified();
+        passEl.disabled = !ok;       // Password and Device User ID unlock only after the email is verified
+        devEl.disabled  = !ok;
+        subBtn.disabled = !ok;
+    }
+
+    function post(data) {
+        data.csrf = csrf;
+        return fetch(window.location.href, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(data).toString()
+        }).then(function (r) { return r.json(); });
+    }
+    function countdown(sec) {
+        clearInterval(timer);
+        sendBtn.disabled = true;
+        (function tick() {
+            if (sec <= 0) { sendBtn.disabled = false; sendBtn.textContent = 'Resend Code'; return; }
+            sendBtn.textContent = 'Resend in ' + sec + 's';
+            sec--; timer = setTimeout(tick, 1000);
+        })();
+    }
+
+    sendBtn.addEventListener('click', function () {
+        var email = emailEl.value.trim();
+        if (!email || !emailEl.checkValidity()) { say('Please enter a valid email address.', false); emailEl.focus(); return; }
+        sendBtn.disabled = true; say('Sending code...', true);
+        post({ action: 'reg_send_otp', email: email, name: document.getElementById('reg_name').value })
+            .then(function (d) {
+                say(d.msg, !!d.ok);
+                if (d.ok) { boxEl.classList.remove('hidden'); codeEl.value = ''; codeEl.focus(); countdown(d.wait || 60); }
+                else if (d.wait) { countdown(d.wait); }
+                else { sendBtn.disabled = false; }
+            })
+            .catch(function () { say('Network error. Please try again.', false); sendBtn.disabled = false; });
+    });
+
+    function verify() {
+        var code = codeEl.value.trim();
+        if (code.length !== otpLen) { say('Enter the ' + otpLen + '-digit code.', false); return; }
+        verBtn.disabled = true;
+        post({ action: 'reg_verify_otp', email: emailEl.value.trim(), code: code })
+            .then(function (d) {
+                say(d.msg, !!d.ok);
+                if (d.ok) {
+                    verifiedEmail = emailEl.value.trim().toLowerCase();
+                    boxEl.classList.add('hidden');
+                    refresh();
+                    passEl.focus();
+                    clearInterval(timer); sendBtn.disabled = true; sendBtn.textContent = 'Verified';
+                } else if (d.expired) { codeEl.value = ''; clearInterval(timer); sendBtn.disabled = false; sendBtn.textContent = 'Send Code'; }
+                refresh();
+            })
+            .catch(function () { say('Network error. Please try again.', false); })
+            .then(function () { verBtn.disabled = false; });
+    }
+    verBtn.addEventListener('click', verify);
+    codeEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
+    codeEl.addEventListener('input', function () { codeEl.value = codeEl.value.replace(/\D/g, '').slice(0, otpLen); });
+
+    // changing the email after verification cancels the verification
+    emailEl.addEventListener('input', function () {
+        if (!isVerified()) {
+            if (sendBtn.textContent === 'Verified') { sendBtn.disabled = false; sendBtn.textContent = 'Send Code'; }
+            if (verifiedEmail !== '') { say('Email changed - please verify the new email.', false); }
+        }
+        refresh();
+    });
+
+    if (isVerified()) { sendBtn.disabled = true; sendBtn.textContent = 'Verified'; say('Email verified. You can now press Register.', true); }
+    refresh();
+    <?php if ($regFailed): ?>showRegister();<?php endif; ?>
+})();
 </script>
 <script>
 /* QR encoder: QRCode for JavaScript (c) 2009 Kazuhiko Arase, MIT license - embedded so no internet is needed */

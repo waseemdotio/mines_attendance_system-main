@@ -3,12 +3,6 @@ session_start();
 include 'db.php';
 include 'qr_config.php';
 
-// Ensure only admins can access this page
-if (!isset($_SESSION['device_user_id']) || $_SESSION['role'] !== 'admin') {
-    header("Location: login.php");
-    exit;
-}
-
 // Fetch users from the device_users table
 $sql = "SELECT * FROM device_users ORDER BY id asc";
 $result = $conn->query($sql);
