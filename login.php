@@ -153,6 +153,104 @@ function tf_row($conn): ?array {
     return $row ?: null;
 }
 
+// ---- WHO scanned / passed the 2FA code: written to the database -------------------------------
+// Table `twofa_log`  : one row for every 2FA attempt (event, IP address, device/browser, time).
+//                      After the same person logs in, device_user_id + user_name are filled in too.
+// Table `twofa_gate` : extra columns show the first setup scan and the latest scan/login.
+function tf_client_ip(): string {
+    return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+}
+function tf_device(): string {
+    $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $os = 'Unknown OS';
+    if (stripos($ua, 'Android') !== false)                                  { $os = 'Android'; }
+    elseif (preg_match('/iPhone|iPad|iPod/i', $ua))                         { $os = 'iOS'; }
+    elseif (stripos($ua, 'Windows') !== false)                              { $os = 'Windows'; }
+    elseif (stripos($ua, 'Mac OS') !== false || stripos($ua, 'Macintosh') !== false) { $os = 'macOS'; }
+    elseif (stripos($ua, 'Linux') !== false)                                { $os = 'Linux'; }
+    $br = 'Unknown browser';
+    if (stripos($ua, 'Edg') !== false)                                      { $br = 'Edge'; }
+    elseif (stripos($ua, 'OPR') !== false || stripos($ua, 'Opera') !== false) { $br = 'Opera'; }
+    elseif (stripos($ua, 'Firefox') !== false)                              { $br = 'Firefox'; }
+    elseif (stripos($ua, 'Chrome') !== false)                               { $br = 'Chrome'; }
+    elseif (stripos($ua, 'Safari') !== false)                               { $br = 'Safari'; }
+    $type = preg_match('/Mobi|Android|iPhone|iPad/i', $ua) ? 'Mobile' : 'Computer';
+    return substr($type . ' - ' . $os . ' - ' . $br, 0, 120);
+}
+function tf_ensure_log($conn): void {
+    $conn->query("CREATE TABLE IF NOT EXISTS twofa_log (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        event VARCHAR(20) NOT NULL,
+        ip_address VARCHAR(45) NULL,
+        device VARCHAR(120) NULL,
+        user_agent VARCHAR(255) NULL,
+        device_user_id VARCHAR(50) NULL,
+        user_name VARCHAR(150) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        login_at DATETIME NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $cols = [
+        'setup_at'         => 'DATETIME NULL',
+        'setup_ip'         => 'VARCHAR(45) NULL',
+        'setup_device'     => 'VARCHAR(120) NULL',
+        'last_scan_at'     => 'DATETIME NULL',
+        'last_scan_ip'     => 'VARCHAR(45) NULL',
+        'last_scan_device' => 'VARCHAR(120) NULL',
+        'last_user_id'     => 'VARCHAR(50) NULL',
+        'last_user_name'   => 'VARCHAR(150) NULL',
+    ];
+    foreach ($cols as $c => $def) {
+        $r = $conn->query("SHOW COLUMNS FROM twofa_gate LIKE '" . $c . "'");
+        if ($r && $r->num_rows === 0) { $conn->query("ALTER TABLE twofa_gate ADD COLUMN `$c` $def"); }
+    }
+}
+// writes one log row, returns its id (0 if it could not be written - 2FA itself never breaks because of it)
+function tf_log($conn, string $event): int {
+    try {
+        $ip = tf_client_ip(); $dev = tf_device();
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+        $st = $conn->prepare("INSERT INTO twofa_log (event, ip_address, device, user_agent) VALUES (?, ?, ?, ?)");
+        $st->bind_param('ssss', $event, $ip, $dev, $ua);
+        $st->execute();
+        $id = (int)$conn->insert_id;
+        $st->close();
+        return $id;
+    } catch (Throwable $e) { error_log('login.php 2FA log: ' . $e->getMessage()); return 0; }
+}
+// the code was correct: remember who/what/where in twofa_gate
+function tf_gate_scan_info($conn, bool $firstSetup): void {
+    try {
+        $ip = tf_client_ip(); $dev = tf_device();
+        if ($firstSetup) {
+            $st = $conn->prepare("UPDATE twofa_gate SET setup_at = NOW(), setup_ip = ?, setup_device = ?, last_scan_at = NOW(), last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
+            $st->bind_param('ssss', $ip, $dev, $ip, $dev);
+        } else {
+            $st = $conn->prepare("UPDATE twofa_gate SET last_scan_at = NOW(), last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
+            $st->bind_param('ss', $ip, $dev);
+        }
+        $st->execute(); $st->close();
+    } catch (Throwable $e) { error_log('login.php 2FA gate info: ' . $e->getMessage()); }
+}
+// called after a successful login: ties the 2FA scan to the person who then logged in
+function tf_link_login($conn, $deviceUserId): void {
+    try {
+        $name = '';
+        $q = $conn->prepare("SELECT name FROM users WHERE device_user_id = ? LIMIT 1");
+        $q->bind_param('s', $deviceUserId);
+        $q->execute(); $q->bind_result($name); $q->fetch(); $q->close();
+        $uid = (string)$deviceUserId; $name = (string)$name;
+        $logId = (int)($_SESSION['twofa_log_id'] ?? 0);
+        if ($logId > 0) {
+            $u = $conn->prepare("UPDATE twofa_log SET device_user_id = ?, user_name = ?, login_at = NOW() WHERE id = ?");
+            $u->bind_param('ssi', $uid, $name, $logId);
+            $u->execute(); $u->close();
+        }
+        $g = $conn->prepare("UPDATE twofa_gate SET last_user_id = ?, last_user_name = ? WHERE id = 1");
+        $g->bind_param('ss', $uid, $name);
+        $g->execute(); $g->close();
+    } catch (Throwable $e) { error_log('login.php 2FA link: ' . $e->getMessage()); }
+}
+
 // the 2FA screen (its own small page; it never contains the login form)
 function tf_render(string $mode, string $secret, string $csrf, string $msg = '', string $err = ''): void {
     while (ob_get_level() > 0) { ob_end_clean(); }
@@ -269,6 +367,7 @@ function tf_gate($conn): void {
             locked_until INT NOT NULL DEFAULT 0,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        tf_ensure_log($conn);
         $row = tf_row($conn);
         if (!$row) {
             $new = tf_b32_encode(random_bytes(20));                       // 160-bit secret
@@ -324,7 +423,10 @@ function tf_gate($conn): void {
                 $up->bind_param('i', $step);
                 $up->execute();
                 $up->close();
+                tf_gate_scan_info($conn, !$confirmed);                       // who/where (IP + device) passed the code
+                $logId = tf_log($conn, $confirmed ? 'verify_ok' : 'setup_scan_ok');
                 session_regenerate_id(true);
+                $_SESSION['twofa_log_id'] = $logId;                          // linked to the user when he logs in
                 $_SESSION['twofa_ok']   = $sessTag;
                 $_SESSION['twofa_time'] = time();
                 $_SESSION['twofa_view'] = true;                   // lets the next page view (the login page) open once
@@ -333,6 +435,7 @@ function tf_gate($conn): void {
                 header('Location: ' . $to);                       // reload: now the login page opens
                 exit;
             }
+            tf_log($conn, 'wrong_code');
             $fails = (int)$row['fail_count'] + 1;
             $lock  = 0;
             if ($fails >= TWOFA_MAX_FAILS) { $lock = $now + TWOFA_LOCK_SECS; $fails = 0; }
@@ -659,6 +762,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
                 // Login successful: store device_user_id instead of user_id
                 $_SESSION['device_user_id'] = $device_user_id;
                 $_SESSION['role'] = $user_role;
+                tf_link_login($conn, $device_user_id);   // 2FA log: this scan belongs to this user
                 
                 session_regenerate_id(true);
 
