@@ -520,7 +520,7 @@ $onLeaveCount  = ($me['status'] === 'On Leave') ? 1 : 0;
                             <tr>
                                 <td>
                                     <?php if ($row['device_user_id']) : ?>
-                                        <span class="id-pill"><?php echo htmlspecialchars($row['device_user_id']); ?></span>
+                                        <span class="id-pill"><?php echo htmlspecialchars((string)($row['device_user_id'] ?? '')); ?></span>
                                     <?php else : ?>
                                         <span class="muted">N/A</span>
                                     <?php endif; ?>
@@ -536,11 +536,11 @@ $onLeaveCount  = ($me['status'] === 'On Leave') ? 1 : 0;
                                         <?php else : ?>
                                             <span class="avatar-empty"></span>
                                         <?php endif; ?>
-                                        <?php echo htmlspecialchars($row['name']); ?>
+                                        <?php echo htmlspecialchars((string)($row['name'] ?? '')); ?>
                                     </div>
                                 </td>
-                                <td class="muted"><?php echo htmlspecialchars($row['email']); ?></td>
-                                <td><?php echo htmlspecialchars($row['department']); ?></td>
+                                <td class="muted"><?php echo htmlspecialchars((string)($row['email'] ?? '')); ?></td>
+                                <td><?php echo htmlspecialchars((string)($row['department'] ?? '')); ?></td>
                                 <td>
                                     <span class="badge-role <?php echo ($row['role'] == 'admin') ? 'badge-admin' : 'badge-employee'; ?>">
                                         <?php echo htmlspecialchars(ucfirst($row['role'])); ?>
@@ -548,17 +548,17 @@ $onLeaveCount  = ($me['status'] === 'On Leave') ? 1 : 0;
                                 </td>
                                 <td>
                                     <span class="badge-status <?php echo $statusClass; ?>">
-                                        <?php echo htmlspecialchars($row['status']); ?>
+                                        <?php echo htmlspecialchars((string)($row['status'] ?? '')); ?>
                                     </span>
                                 </td>
                                 <td>
                                     <button class="btn btn-edit btn-sm editUserBtn"
                                             data-id="<?php echo (int)$row['id']; ?>"
-                                            data-name="<?php echo htmlspecialchars($row['name']); ?>"
-                                            data-email="<?php echo htmlspecialchars($row['email']); ?>"
-                                            data-department="<?php echo htmlspecialchars($row['department']); ?>"
-                                            data-role="<?php echo htmlspecialchars($row['role']); ?>"
-                                            data-status="<?php echo htmlspecialchars($row['status']); ?>"
+                                            data-name="<?php echo htmlspecialchars((string)($row['name'] ?? '')); ?>"
+                                            data-email="<?php echo htmlspecialchars((string)($row['email'] ?? '')); ?>"
+                                            data-department="<?php echo htmlspecialchars((string)($row['department'] ?? '')); ?>"
+                                            data-role="<?php echo htmlspecialchars((string)($row['role'] ?? '')); ?>"
+                                            data-status="<?php echo htmlspecialchars((string)($row['status'] ?? '')); ?>"
                                             data-picture="<?php echo $hasPic ? htmlspecialchars($pic) : ''; ?>">
                                         Edit
                                     </button>
