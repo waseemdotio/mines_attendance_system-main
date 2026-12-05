@@ -776,19 +776,20 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         $error = "Email and password are required.";
     } else {
         // Retrieve user using email
-        $stmt = mysqli_prepare($conn, "SELECT device_user_id, password, role FROM users WHERE email = ?");
+        $stmt = mysqli_prepare($conn, "SELECT device_user_id, password, role, name FROM users WHERE email = ?");
         mysqli_stmt_bind_param($stmt, "s", $email);
         mysqli_stmt_execute($stmt);
         mysqli_stmt_store_result($stmt);
 
         if (mysqli_stmt_num_rows($stmt) == 1) {
-            mysqli_stmt_bind_result($stmt, $device_user_id, $hashedPasswordFromDb, $user_role);
+            mysqli_stmt_bind_result($stmt, $device_user_id, $hashedPasswordFromDb, $user_role, $user_name);
             mysqli_stmt_fetch($stmt);
 
             if (password_verify($password, $hashedPasswordFromDb)) {
                 // Login successful: store device_user_id instead of user_id
                 $_SESSION['device_user_id'] = $device_user_id;
                 $_SESSION['role'] = $user_role;
+                $_SESSION['name'] = (string)$user_name;   // shown as "Welcome, name" on the dashboards
                 tf_link_login($conn, $device_user_id);   // 2FA log: this scan belongs to this user
                 
                 session_regenerate_id(true);
