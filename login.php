@@ -690,8 +690,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), 
 }
 
 // values kept in the Register form after a failed attempt
-$regName = $regEmail = $regDevId = '';
+$regName = $regEmail = $regDevId = $regDept = '';
 $regFailed = false;
+
+// Registration picture: validates and stores the uploaded photo, returns [relative path or null, error text]
+function rg_save_picture($key, $prefix) {
+    if (!isset($_FILES[$key]) || $_FILES[$key]['error'] === UPLOAD_ERR_NO_FILE) { return [null, '']; }   // the caller makes the picture mandatory
+    $f = $_FILES[$key];
+    if ($f['error'] !== UPLOAD_ERR_OK) { return [null, 'Picture upload failed. Please try again.']; }
+    if ($f['size'] > 2 * 1024 * 1024)  { return [null, 'Picture is too big (maximum 2 MB).']; }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+    if (!isset($allowed[$mime]) || @getimagesize($f['tmp_name']) === false) {
+        return [null, 'Only JPG, PNG, WEBP or GIF pictures are allowed.'];
+    }
+    $rel = 'uploads/profile_pictures/';
+    $abs = __DIR__ . '/' . $rel;
+    if (!is_dir($abs) && !mkdir($abs, 0755, true)) { return [null, 'Could not create the uploads folder.']; }
+    $file = $prefix . '_' . bin2hex(random_bytes(8)) . '.' . $allowed[$mime];
+    if (!move_uploaded_file($f['tmp_name'], $abs . $file)) { return [null, 'Could not save the picture.']; }
+    return [$rel . $file, ''];
+}
 
 // --- Registration Handling ---
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
@@ -699,10 +718,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
     $email = trim((string)$_POST['email']);
     $password = $_POST['password'];
     $device_user_id = $_POST['device_user_id']; // Get device_user_id from form
-    $regName = (string)$name; $regEmail = $email; $regDevId = (string)$device_user_id;
+    $department = trim((string)($_POST['department'] ?? ''));
+    $regName = (string)$name; $regEmail = $email; $regDevId = (string)$device_user_id; $regDept = $department;
 
-    if (empty($name) || empty($email) || empty($password) || empty($device_user_id)) { 
-        $error = "All fields are required, including Device User ID.";
+    if (empty($name) || empty($email) || empty($password) || empty($device_user_id) || $department === '') { 
+        $error = "All fields are required, including Device User ID and Department.";
+    } elseif (!isset($_FILES['profile_picture']) || $_FILES['profile_picture']['error'] === UPLOAD_ERR_NO_FILE) {
+        $error = "Profile picture is required.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = "Invalid email format.";
     } elseif (!is_numeric($device_user_id)) {
@@ -720,19 +742,24 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
             $error = "Email or Device User ID already exists!";
         } else {
             $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-            $insertStmt = mysqli_prepare($conn, "INSERT INTO users (device_user_id, name, email, password, role) VALUES (?, ?, ?, ?, 'employee')");
-            mysqli_stmt_bind_param($insertStmt, "isss", $device_user_id, $name, $email, $hashedPassword);
+            list($picPath, $picErr) = rg_save_picture('profile_picture', 'user_' . (int)$device_user_id);
+            if ($picErr !== '') { $error = $picErr; }
+            else {
+            $insertStmt = mysqli_prepare($conn, "INSERT INTO users (device_user_id, name, email, password, role, department, profile_picture) VALUES (?, ?, ?, ?, 'employee', ?, ?)");
+            mysqli_stmt_bind_param($insertStmt, "isssss", $device_user_id, $name, $email, $hashedPassword, $department, $picPath);
 
             if (mysqli_stmt_execute($insertStmt)) {
                 $success = "Registration successful! You can now log in.";
                 unset($_SESSION['reg_otp']);                           // the code can be used only once
                 $_SESSION['reg_csrf'] = bin2hex(random_bytes(32));     // new token after success
                 $regCsrf = $_SESSION['reg_csrf'];
-                $regName = $regEmail = $regDevId = '';
+                $regName = $regEmail = $regDevId = $regDept = '';
             } else {
                 $error = "Registration failed! Please try again.";
+                if ($picPath) { @unlink(__DIR__ . '/' . $picPath); }   // do not keep a picture of a failed registration
             }
             mysqli_stmt_close($insertStmt);
+            }
         }
         mysqli_stmt_close($checkStmt);
     }
@@ -1089,7 +1116,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         <?php endif; ?>
     </form>
 
-    <form id="register-form" class="hidden" method="POST" autocomplete="off">
+    <form id="register-form" class="hidden" method="POST" autocomplete="off" enctype="multipart/form-data">
         <h4 class="text-center">Register</h4>
         <div class="mb-3">
             <label for="reg_name">Full Name</label>
@@ -1118,6 +1145,16 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
         <div class="mb-3">
             <label for="reg_device_user_id">Device User ID</label>
             <input type="number" name="device_user_id" id="reg_device_user_id" class="form-control" value="<?= rg_h($regDevId) ?>" required disabled>
+        </div>
+        <div class="mb-3">
+            <label for="reg_department">Department</label>
+            <input type="text" name="department" id="reg_department" class="form-control" maxlength="255" value="<?= rg_h($regDept) ?>" required>
+        </div>
+        <div class="mb-3">
+            <label for="reg_picture">Profile Picture</label>
+            <input type="file" name="profile_picture" id="reg_picture" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif" required>
+            <img id="reg-pic-preview" alt="" style="display:none;width:84px;height:84px;margin-top:10px;border-radius:50%;object-fit:cover;border:2px solid rgba(212,175,55,.8)">
+            <small style="opacity:.7;display:block;margin-top:4px">JPG, PNG, WEBP or GIF, max 2 MB</small>
         </div>
         <button type="submit" name="register" id="reg-submit" class="btn btn-gold w-100" disabled>Register</button>
     </form>
@@ -1253,6 +1290,17 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
             if (verifiedEmail !== '') { say('Email changed - please verify the new email.', false); }
         }
         refresh();
+    });
+
+    // picture preview + size check
+    var picEl = document.getElementById('reg_picture');
+    var picPrev = document.getElementById('reg-pic-preview');
+    picEl.addEventListener('change', function () {
+        var f = picEl.files && picEl.files[0];
+        if (!f) { picPrev.style.display = 'none'; return; }
+        if (f.size > 2 * 1024 * 1024) { say('Picture is too big (maximum 2 MB).', false); picEl.value = ''; picPrev.style.display = 'none'; return; }
+        picPrev.src = URL.createObjectURL(f);
+        picPrev.style.display = 'block';
     });
 
     if (isVerified()) { sendBtn.disabled = true; sendBtn.textContent = 'Verified'; say('Email verified. You can now press Register.', true); }

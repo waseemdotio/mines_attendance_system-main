@@ -50,13 +50,40 @@ function rp_h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 
 // one user by Device User ID (prepared statement - no SQL injection)
 function rp_find_user($conn, $deviceId) {
-    $stmt = $conn->prepare("SELECT id, device_user_id, name, email, role, department, status
+    $stmt = $conn->prepare("SELECT id, device_user_id, name, email, role, department, status, profile_picture
                             FROM users WHERE device_user_id = ? LIMIT 1");
     $stmt->bind_param('i', $deviceId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     return $row ?: null;
+}
+
+// public URL of a user's picture ('' when there is none / the file is missing)
+function rp_pic_url($path) {
+    $path = (string)$path;
+    if ($path === '' || strpos($path, 'uploads/') !== 0 || strpos($path, '..') !== false) { return ''; }
+    $abs = __DIR__ . '/' . $path;
+    return is_file($abs) ? $path . '?v=' . filemtime($abs) : '';
+}
+
+// validates + stores an uploaded picture; returns [relative path or null, error text]
+function rp_save_picture($key, $prefix) {
+    if (!isset($_FILES[$key]) || $_FILES[$key]['error'] === UPLOAD_ERR_NO_FILE) { return [null, '']; }   // no new picture chosen
+    $f = $_FILES[$key];
+    if ($f['error'] !== UPLOAD_ERR_OK) { return [null, 'Picture upload failed. Please try again.']; }
+    if ($f['size'] > 2 * 1024 * 1024)  { return [null, 'Picture is too big (maximum 2 MB).']; }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+    if (!isset($allowed[$mime]) || @getimagesize($f['tmp_name']) === false) {
+        return [null, 'Only JPG, PNG, WEBP or GIF pictures are allowed.'];
+    }
+    $rel = 'uploads/profile_pictures/';
+    $abs = __DIR__ . '/' . $rel;
+    if (!is_dir($abs) && !mkdir($abs, 0755, true)) { return [null, 'Could not create the uploads folder.']; }
+    $file = $prefix . '_' . bin2hex(random_bytes(8)) . '.' . $allowed[$mime];
+    if (!move_uploaded_file($f['tmp_name'], $abs . $file)) { return [null, 'Could not save the picture.']; }
+    return [$rel . $file, ''];
 }
 
 /* ------------------------------------------------------------------
@@ -138,6 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'looku
         'role'       => (string)$u['role'],
         'department' => (string)($u['department'] ?? ''),
         'status'     => (string)$u['status'],
+        'picture'    => rp_pic_url($u['profile_picture'] ?? ''),
     ], 'verified' => rp_otp_ok($u)]);
     exit;
 }
@@ -391,13 +419,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
                     $error = 'This email is already used by another user.';
                 } else {
                     $hash = password_hash($pw, PASSWORD_DEFAULT);
-                    $stmt = $conn->prepare("UPDATE users SET email = ?, password = ? WHERE id = ?");
-                    $stmt->bind_param('ssi', $emailValue, $hash, $uid);
-                    $stmt->execute();
-                    $stmt->close();
-                    $done = true;
-                    unset($_SESSION['rp_otp']);                          // the code can be used only once
-                    $_SESSION['rp_csrf'] = bin2hex(random_bytes(32));   // new token after success
+                    list($newPic, $picErr) = rp_save_picture('profile_picture', 'user_' . (int)$u['device_user_id']);
+                    if ($picErr !== '') {
+                        $error = $picErr;
+                    } else {
+                        if ($newPic !== null) {
+                            $stmt = $conn->prepare("UPDATE users SET email = ?, password = ?, profile_picture = ? WHERE id = ?");
+                            $stmt->bind_param('sssi', $emailValue, $hash, $newPic, $uid);
+                        } else {
+                            $stmt = $conn->prepare("UPDATE users SET email = ?, password = ? WHERE id = ?");
+                            $stmt->bind_param('ssi', $emailValue, $hash, $uid);
+                        }
+                        $stmt->execute();
+                        $stmt->close();
+                        // the old picture file is deleted only if it lives in our uploads folder
+                        $old = (string)($u['profile_picture'] ?? '');
+                        if ($newPic !== null && $old !== '' && strpos($old, 'uploads/profile_pictures/') === 0 && strpos($old, '..') === false) {
+                            @unlink(__DIR__ . '/' . $old);
+                        }
+                        $done = true;
+                        unset($_SESSION['rp_otp']);                          // the code can be used only once
+                        $_SESSION['rp_csrf'] = bin2hex(random_bytes(32));   // new token after success
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -467,6 +510,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         .field input:focus { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(232, 197, 71, .18); background: rgba(0, 0, 0, .4); }
         .field input:disabled { cursor: not-allowed; }
         .field input[readonly] { padding-left: 1rem; background: rgba(232, 197, 71, .07); border-color: rgba(232, 197, 71, .25); color: #fff; cursor: default; box-shadow: none; }
+
+        /* profile picture */
+        .picwrap { display: flex; flex-direction: column; align-items: center; margin: 0 0 1rem; }
+        .pic, .pic-empty { width: 104px; height: 104px; border-radius: 50%; border: 3px solid var(--gold); background: rgba(0, 0, 0, .3); box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+        .pic { object-fit: cover; display: block; }
+        .pic[hidden], .pic-empty[hidden] { display: none; }
+        .pic-empty { border-style: dashed; border-color: var(--line); }
+        .picbtn { display: inline-block; margin: .7rem 0 0; padding: .45rem 1rem; border-radius: 999px; cursor: pointer; font-size: .82rem; font-weight: 700; letter-spacing: .2px; text-transform: none; color: var(--gold-2); background: rgba(232, 197, 71, .08); border: 1px solid var(--line); transition: background .2s, opacity .3s; }
+        .picbtn:hover { background: rgba(232, 197, 71, .18); }
+        .picbtn.locked { opacity: .4; cursor: not-allowed; pointer-events: none; }
+        .picnote { margin: .35rem 0 0; font-size: .75rem; color: var(--muted); text-align: center; }
 
         .editable { color: var(--gold-2); font-weight: 500; text-transform: none; letter-spacing: 0; }
 
@@ -567,7 +621,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
         </div>
         <h2>Password Updated</h2>
-        <p>Your password and email have been saved. You can now log in with your email and new password.</p>
+        <p>Your password, email and picture have been saved. You can now log in with your email and new password.</p>
         <a class="btn" href="login.php">Go to Login</a>
         <p style="margin:.9rem 0 0;font-size:.82rem">Taking you to the login page in <span id="count">5</span> seconds...</p>
     </div>
@@ -588,7 +642,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
         <div class="alert" role="alert"><?php echo rp_h($error); ?></div>
     <?php endif; ?>
 
-    <form method="POST" id="resetForm" autocomplete="off">
+    <form method="POST" id="resetForm" autocomplete="off" enctype="multipart/form-data">
         <input type="hidden" name="action" value="reset">
         <input type="hidden" name="csrf" id="csrf" value="<?php echo rp_h($csrf); ?>">
 
@@ -663,6 +717,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
                 <button type="button" class="btn" id="verifyOtpBtn" disabled>Verify Code</button>
             </div>
             <div class="hint" id="otpMsg" aria-live="polite"></div>
+        </div>
+
+        <!-- Profile picture: shown when the user has one, can be changed before the password (saved with the Update button) -->
+        <div class="otp" id="picBox" hidden>
+            <p class="title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
+                Profile picture
+            </p>
+            <div class="picwrap">
+                <img class="pic" id="pPic" alt="Profile picture" hidden>
+                <div class="pic-empty" id="pPicEmpty"></div>
+                <input type="file" id="pPicFile" name="profile_picture" accept="image/jpeg,image/png,image/webp,image/gif" hidden disabled>
+                <label for="pPicFile" class="picbtn" id="picBtn">Upload Picture</label>
+                <p class="picnote" id="picNote">Optional. JPG, PNG, WEBP or GIF, max 2 MB. It is saved when you press Update.</p>
+            </div>
         </div>
 
         <!-- 3. New password (only this can be changed) -->
@@ -750,6 +819,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             profile.hidden = !ok;
             otpBox.hidden = !ok;
             $('pEmail').disabled = !ok;          // email is editable as soon as the user is found
+            $('picBox').hidden = !ok;            // picture part (before the password) opens when the user is found
+            $('pPicFile').disabled = !ok;
+            if (!ok) { $('pPicFile').value = ''; showPic(''); currentPic = ''; }
             if (!ok) { resetOtpUI(); lastDev = ''; }
             setVerified(false);
         }
@@ -815,7 +887,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset
             });
         });
 
+        var currentPic = '';
+        function showPic(src) {
+            var img = $('pPic'), empty = $('pPicEmpty');
+            if (src) { img.src = src; img.hidden = false; empty.hidden = true; }
+            else { img.removeAttribute('src'); img.hidden = true; empty.hidden = false; }
+        }
+        $('pPicFile').addEventListener('change', function () {
+            var f = this.files && this.files[0];
+            if (!f) { showPic(currentPic); return; }
+            if (f.size > 2 * 1024 * 1024) { alert('Picture is too big (maximum 2 MB).'); this.value = ''; showPic(currentPic); return; }
+            showPic(URL.createObjectURL(f));
+        });
+
         function fill(u) {
+            currentPic = u.picture || '';
+            if (!$('pPicFile').value) { showPic(currentPic); }
             $('pName').value = u.name;
             $('pEmail').value = keepEmail !== '' ? keepEmail : (u.email || '');
             keepEmail = '';

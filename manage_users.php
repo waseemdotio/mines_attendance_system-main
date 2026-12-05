@@ -14,7 +14,7 @@ $disabledCount = $conn->query("SELECT COUNT(*) as count FROM users WHERE status 
 $onLeaveCount = $conn->query("SELECT COUNT(*) as count FROM users WHERE status = 'On Leave'")->fetch_assoc()['count'];
 
 // Fetch users list
-$sql = "SELECT id, device_user_id, name, email, department, role, status FROM users ORDER BY id ASC";
+$sql = "SELECT id, device_user_id, name, email, department, role, status, profile_picture FROM users ORDER BY id ASC";
 $result = $conn->query($sql);
 ?>
 
@@ -279,6 +279,45 @@ $result = $conn->query($sql);
             flex-shrink: 0;
         }
 
+        .avatar-img {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            object-fit: cover;
+            margin-right: 0.75rem;
+            flex-shrink: 0;
+            border: 2px solid var(--sand-dark);
+        }
+
+        /* no picture: empty frame */
+        .avatar-empty {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            margin-right: 0.75rem;
+            flex-shrink: 0;
+            background: var(--sand);
+            border: 2px dashed var(--sand-dark);
+        }
+
+        .edit-preview {
+            width: 96px;
+            height: 96px;
+            border-radius: 18px;
+            object-fit: cover;
+            border: 2px solid var(--sand-dark);
+            background: var(--sand);
+            display: block;
+        }
+
+        .edit-preview-empty {
+            width: 96px;
+            height: 96px;
+            border-radius: 18px;
+            border: 2px dashed var(--sand-dark);
+            background: var(--sand);
+        }
+
         .user-cell {
             display: flex;
             align-items: center;
@@ -474,8 +513,16 @@ $result = $conn->query($sql);
                                     <?php endif; ?>
                                 </td>
                                 <td>
+                                    <?php
+                                        $pic = $row['profile_picture'] ?? '';
+                                        $hasPic = $pic !== '' && strpos($pic, 'uploads/') === 0 && strpos($pic, '..') === false && is_file(__DIR__ . '/' . $pic);
+                                    ?>
                                     <div class="user-cell">
-                                        <span class="avatar"><?php echo htmlspecialchars(strtoupper(mb_substr(trim($row['name']), 0, 1)) ?: '?'); ?></span>
+                                        <?php if ($hasPic) : ?>
+                                            <img class="avatar-img" src="<?php echo htmlspecialchars($pic); ?>" alt="">
+                                        <?php else : ?>
+                                            <span class="avatar-empty"></span>
+                                        <?php endif; ?>
                                         <?php echo htmlspecialchars($row['name']); ?>
                                     </div>
                                 </td>
@@ -498,7 +545,8 @@ $result = $conn->query($sql);
                                             data-email="<?php echo htmlspecialchars($row['email']); ?>"
                                             data-department="<?php echo htmlspecialchars($row['department']); ?>"
                                             data-role="<?php echo htmlspecialchars($row['role']); ?>"
-                                            data-status="<?php echo htmlspecialchars($row['status']); ?>">
+                                            data-status="<?php echo htmlspecialchars($row['status']); ?>"
+                                            data-picture="<?php echo $hasPic ? htmlspecialchars($pic) : ''; ?>">
                                         Edit
                                     </button>
                                 </td>
@@ -555,6 +603,27 @@ $result = $conn->query($sql);
                         </select>
                     </div>
 
+                    <div class="mb-3">
+                        <label for="editPassword" class="form-label">New Password:</label>
+                        <input type="password" class="form-control" id="editPassword" name="password" minlength="6" autocomplete="new-password" placeholder="Leave empty to keep the current password">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Profile Picture:</label>
+                        <div class="d-flex align-items-center gap-3">
+                            <img id="editPreview" class="edit-preview" alt="" style="display:none">
+                            <div id="editPreviewEmpty" class="edit-preview-empty"></div>
+                            <div class="flex-grow-1">
+                                <input type="file" class="form-control" id="editPicture" name="profile_picture" accept="image/jpeg,image/png,image/webp,image/gif">
+                                <div class="form-check mt-2" id="removePicWrap" style="display:none">
+                                    <input class="form-check-input" type="checkbox" id="removePicture" name="remove_picture" value="1">
+                                    <label class="form-check-label" for="removePicture">Remove current picture</label>
+                                </div>
+                                <small class="muted">JPG, PNG, WEBP or GIF, max 2 MB</small>
+                            </div>
+                        </div>
+                    </div>
+
                     <button type="submit" class="btn btn-save">Save Changes</button>
                 </form>
             </div>
@@ -566,6 +635,33 @@ $result = $conn->query($sql);
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
 $(document).ready(function () {
+    // show the picture (or an empty frame) in the edit window
+    function showPreview(src) {
+        if (src) {
+            $("#editPreview").attr("src", src).show();
+            $("#editPreviewEmpty").hide();
+            $("#removePicWrap").show();
+        } else {
+            $("#editPreview").hide().attr("src", "");
+            $("#editPreviewEmpty").show();
+            $("#removePicWrap").hide();
+        }
+    }
+
+    // preview the newly chosen picture
+    $("#editPicture").on("change", function () {
+        if (this.files && this.files[0]) {
+            if (this.files[0].size > 2 * 1024 * 1024) {
+                alert("Picture is too big (maximum 2 MB).");
+                $(this).val("");
+                return;
+            }
+            $("#removePicture").prop("checked", false);
+            $("#editPreview").attr("src", URL.createObjectURL(this.files[0])).show();
+            $("#editPreviewEmpty").hide();
+        }
+    });
+
     // Open Edit User Modal and Load Data
     $(".editUserBtn").click(function () {
         let userId = $(this).data("id");
@@ -578,6 +674,12 @@ $(document).ready(function () {
         $("#editRole").val($(this).data("role"));
         $("#editStatus").val($(this).data("status"));
 
+        // password / picture fields start clean
+        $("#editPassword").val("");
+        $("#editPicture").val("");
+        $("#removePicture").prop("checked", false);
+        showPreview($(this).data("picture") || "");
+
         // Show the modal
         $("#editUserModal").modal("show");
     });
@@ -586,12 +688,14 @@ $(document).ready(function () {
     $("#editUserForm").submit(function (e) {
         e.preventDefault();
 
-        let formData = $(this).serialize();
+        let formData = new FormData(this);   // includes the picture file
 
         $.ajax({
             url: "update_user.php",
             type: "POST",
             data: formData,
+            processData: false,
+            contentType: false,
             dataType: "json",
             success: function (response) {
                 if (response.status === "success") {

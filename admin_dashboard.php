@@ -10,12 +10,27 @@ if (!isset($_SESSION['device_user_id']) || $_SESSION['role'] !== 'admin') {
 
 // Logged-in user ka naam database (attendance_system -> users table) se liya jata hai.
 $loggedInName = '';
+<<<<<<< HEAD
 try {
     $pdo = new PDO('mysql:host=127.0.0.1;dbname=attendance_system;charset=utf8mb4', 'root', ''); // user/password apne XAMPP ke mutabiq
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $stmt = $pdo->prepare('SELECT name FROM users WHERE device_user_id = ? LIMIT 1');
     $stmt->execute([$_SESSION['device_user_id']]);
     $loggedInName = (string)($stmt->fetchColumn() ?: '');
+=======
+$loggedInPic  = '';   // picture of the logged-in user (users.profile_picture)
+try {
+    $pdo = new PDO('mysql:host=127.0.0.1;dbname=attendance_system;charset=utf8mb4', 'root', ''); // user/password apne XAMPP ke mutabiq
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $stmt = $pdo->prepare('SELECT name, profile_picture FROM users WHERE device_user_id = ? LIMIT 1');
+    $stmt->execute([$_SESSION['device_user_id']]);
+    $me = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $loggedInName = (string)($me['name'] ?? '');
+    $p = (string)($me['profile_picture'] ?? '');
+    if ($p !== '' && strpos($p, 'uploads/') === 0 && strpos($p, '..') === false && is_file(__DIR__ . '/' . $p)) {
+        $loggedInPic = $p . '?v=' . filemtime(__DIR__ . '/' . $p);   // ?v= shows a changed picture at once
+    }
+>>>>>>> 9b46a10 (Update project files)
 } catch (Throwable $e) {
     $loggedInName = '';
 }
@@ -241,6 +256,13 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         }
     .welcome-msg{text-align:center;margin:0 0 .5rem;font-size:1.1rem}
 .welcome-msg strong{font-weight:700}
+<<<<<<< HEAD
+=======
+    .me-pic, .me-pic-empty { display:block; width:112px; height:112px; margin:0 auto 14px; border-radius:50%; border:3px solid var(--gold-400); box-shadow:0 8px 24px rgba(0,0,0,.45), 0 0 0 6px rgba(255,180,59,.14); }
+    .me-pic { object-fit:cover; background:rgba(0,0,0,.25); }
+    .me-pic-empty { border-style:dashed; background:rgba(255,255,255,.06); }
+    @media (max-width:480px){ .me-pic, .me-pic-empty { width:92px; height:92px; } }
+>>>>>>> 9b46a10 (Update project files)
 </style>
 </head>
 <body>
@@ -289,6 +311,14 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
     </nav>
 
     <div class="container py-5">
+<<<<<<< HEAD
+=======
+        <?php if ($loggedInPic !== '') : ?>
+            <img class="me-pic" src="<?= htmlspecialchars($loggedInPic, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars((string)$loggedInName, ENT_QUOTES, 'UTF-8') ?>">
+        <?php else : ?>
+            <span class="me-pic-empty" aria-hidden="true"></span>
+        <?php endif; ?>
+>>>>>>> 9b46a10 (Update project files)
         <h2 class="page-title">Welcome, <?= htmlspecialchars((string)$loggedInName, ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="page-sub">Mines &amp; Minerals Biometric Attendance Automation System</p>
         <div class="row justify-content-center g-4">

@@ -17,13 +17,19 @@ include 'db.php';
 
 // Get employee name from the database
 $device_user_id = $_SESSION['device_user_id'];
-$query = "SELECT name FROM users WHERE device_user_id = ?";
+$query = "SELECT name, profile_picture FROM users WHERE device_user_id = ?";
 $stmt = mysqli_prepare($conn, $query);
 mysqli_stmt_bind_param($stmt, "s", $device_user_id);
 mysqli_stmt_execute($stmt);
 $result = mysqli_stmt_get_result($stmt);
 $employee = mysqli_fetch_assoc($result);
 $employee_name = $employee['name'] ?? 'Employee';
+// picture of the logged-in employee (users.profile_picture)
+$employee_pic = '';
+$p = (string)($employee['profile_picture'] ?? '');
+if ($p !== '' && strpos($p, 'uploads/') === 0 && strpos($p, '..') === false && is_file(__DIR__ . '/' . $p)) {
+    $employee_pic = $p . '?v=' . filemtime(__DIR__ . '/' . $p);   // ?v= shows a changed picture at once
+}
 mysqli_stmt_close($stmt);
 
 // Logo code ke andar embed hai (base64), alag file ki zaroorat nahi.
@@ -242,6 +248,10 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         @media (max-width: 576px) {
             .navbar-brand img { height: 38px; }
         }
+    .me-pic, .me-pic-empty { display:block; width:112px; height:112px; margin:0 auto 14px; border-radius:50%; border:3px solid var(--gold-400); box-shadow:0 8px 24px rgba(0,0,0,.45), 0 0 0 6px rgba(255,180,59,.14); }
+    .me-pic { object-fit:cover; background:rgba(0,0,0,.25); }
+    .me-pic-empty { border-style:dashed; background:rgba(255,255,255,.06); }
+    @media (max-width:480px){ .me-pic, .me-pic-empty { width:92px; height:92px; } }
     </style>
 </head>
 <body>
@@ -290,6 +300,11 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
     </nav>
 
     <div class="container py-5">
+        <?php if ($employee_pic !== '') : ?>
+            <img class="me-pic" src="<?= htmlspecialchars($employee_pic, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($employee_name, ENT_QUOTES, 'UTF-8') ?>">
+        <?php else : ?>
+            <span class="me-pic-empty" aria-hidden="true"></span>
+        <?php endif; ?>
         <h2 class="page-title">Welcome, <?= htmlspecialchars($employee_name) ?></h2>
         <p class="page-sub">Employee Dashboard &mdash; Mines &amp; Minerals Biometric Attendance Automation System</p>
         <div class="row justify-content-center g-4">
@@ -297,8 +312,8 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
             <div class="col-md-6 col-lg-3">
                 <div class="dashboard-box c-emerald">
                     <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></div>
-                    <h3>Profile</h3>
-                    <a href="employee_profile.php" class="btn-go">View Profile</a>
+                    <h3>Device Profile</h3>
+                    <a href="employee_profile.php" class="btn-go">View Device Profile</a>
                 </div>
             </div>
 
@@ -321,8 +336,8 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
             <div class="col-md-6 col-lg-3">
                 <div class="dashboard-box c-coral">
                     <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></div>
-                    <h3>Check Absences</h3>
-                    <a href="check_absences.php" class="btn-go">View Absences</a>
+                    <h3>Personal Profile</h3>
+                    <a href="employee_manage_user.php" class="btn-go">View Personal Profile</a>
                 </div>
             </div>
         </div>
