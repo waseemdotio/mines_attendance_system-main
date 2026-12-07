@@ -152,6 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
     // Agar ye employee_status.php (QR scan page) se aayi hai to location us card wale employee ke naam par jati hai.
     // Is ke liye page ne session mein ek ek-martaba token rakha hota hai.
     $source  = 'login';
+    $isScan  = false;
     $scanTok = (string)($in['scan_token'] ?? '');
     if ($scanTok !== '') {
         $sl = $_SESSION['scan_loc'] ?? null;
@@ -161,8 +162,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
             exit;
         }
         $source       = 'qr_scan';
-        $deviceUserId = (string)$sl['id'];
-        [$userId, $userName] = lookupUserByDevice($conn, $deviceUserId);
+        $isScan       = true;
+        $slId = trim((string)($sl['id'] ?? ''));
+        if ($slId !== '') {
+            $deviceUserId = $slId;
+            [$userId, $userName] = lookupUserByDevice($conn, $deviceUserId);
+        } else {
+            // bina login QR scan (leaves_record / new_daily): koi user nahi, sirf label
+            $deviceUserId = null;
+            $userId       = null;
+            $userName     = trim((string)($sl['label'] ?? '')) !== '' ? trim((string)$sl['label']) : 'QR Scan';
+        }
+    }
+
+    // GPS na mile (jaise phone par HTTPS na ho / signal na ho) to server network ke IP se andaza lagata hai.
+    // Ye sirf shehar/ilaqe ka andaza hota hai, is liye accuracy 5000 m likhi jati hai aur source mein `_ip` lagta hai.
+    $viaIp = !empty($in['ip_fallback']);
+    if ($viaIp) {
+        $ipRaw    = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $isPublic = filter_var($ipRaw, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        $g = httpGetJson('https://ipwho.is/' . ($isPublic ? rawurlencode($ipRaw) : ''));
+        if ($g && !empty($g['success']) && isset($g['latitude'], $g['longitude'])) {
+            $in['lat']      = $g['latitude'];
+            $in['lng']      = $g['longitude'];
+            $in['accuracy'] = 5000;
+            $source        .= '_ip';
+        } else {
+            while (ob_get_level()) { ob_end_clean(); }
+            http_response_code(502);
+            echo json_encode(['ok' => false, 'error' => 'IP se andazan location nahi mil saki']);
+            exit;
+        }
     }
 
     $lat = filter_var($in['lat'] ?? null, FILTER_VALIDATE_FLOAT);
@@ -177,7 +207,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
 
     // Dashboard ko batao ke is login mein location save ho rahi hai (dobara na maange)
     // Session ko jaldi chhod do, taake lambi network calls ke dauran baqi pages na ruken
-    if ($source === 'qr_scan') { $_SESSION['scan_loc_last'] = time(); } else { $_SESSION['loc_saved'] = 1; }
+    if ($isScan) { $_SESSION['scan_loc_last'] = time(); } else { $_SESSION['loc_saved'] = 1; }
     session_write_close();
 
     // 1) Address (reverse geocoding)
@@ -215,7 +245,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
         $id = $conn->insert_id;
         $st->close();
     } catch (Throwable $e) {
-        session_start(); if ($source === 'qr_scan') { unset($_SESSION['scan_loc_last']); } else { unset($_SESSION['loc_saved']); } session_write_close();   // save fail hui, agli dafa dobara koshish ho
+        session_start(); if ($isScan) { unset($_SESSION['scan_loc_last']); } else { unset($_SESSION['loc_saved']); } session_write_close();   // save fail hui, agli dafa dobara koshish ho
         http_response_code(500);
         while (ob_get_level()) { ob_end_clean(); } echo json_encode(['ok' => false, 'error' => 'Database error']);
         exit;
@@ -223,6 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
 
     while (ob_get_level()) { ob_end_clean(); } echo json_encode([
         'ok'          => true,
+        'approx'      => $viaIp,
         'id'          => $id,
         'address'     => $address,
         'user_name'   => $userName,

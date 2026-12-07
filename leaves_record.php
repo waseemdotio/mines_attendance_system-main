@@ -955,5 +955,11 @@ $total_leaves_today = $conn->query("SELECT COUNT(*) as total FROM leaves_record 
     </script>
     <?php endif; ?>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <?php
+    // Page khulte hi location save: admin ho to admin ke naam par, QR se phone par khule to "QR Scan - Leaves Record" ke naam par
+    $AUTO_LOC_ID    = $isAdmin ? (string)$_SESSION['device_user_id'] : '';
+    $AUTO_LOC_LABEL = $isAdmin ? '' : 'QR Scan - Leaves Record';
+    include __DIR__ . '/capture_location.php';
+    ?>
 </body>
 </html>

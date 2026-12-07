@@ -657,5 +657,11 @@ new QRCode(document.getElementById('pageQr'), {
 // so the computer's reload does not clash with the phone's device connection.
 if ($logPhoneScan) { qr_log_scan('daily'); }
 ?>
+<?php
+// Page khulte hi location save: admin ho to admin ke naam par, QR se phone par khule to "QR Scan - Today's Attendance" ke naam par
+$AUTO_LOC_ID    = $isAdmin ? (string)$_SESSION['device_user_id'] : '';
+$AUTO_LOC_LABEL = $isAdmin ? '' : "QR Scan - Today's Attendance";
+include __DIR__ . '/capture_location.php';
+?>
 </body>
 </html>
