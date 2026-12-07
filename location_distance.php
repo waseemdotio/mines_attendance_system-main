@@ -18,8 +18,23 @@ const DEST_NAME = 'Directorate General of Mines & Minerals, Punjab, Poonch House
 const DEST_LAT  = 31.5553;
 const DEST_LNG  = 74.3020;
 
-// Apne login system ke mutabiq user id yahan se aati hai (login ke baad $_SESSION['user_id'] set karein)
-$userId = $_SESSION['user_id'] ?? null;
+// Login user ki pehchan: session mein `device_user_id` hota hai (dashboards ki tarah)
+$deviceUserId = $_SESSION['device_user_id'] ?? null;
+$userId   = null;   // users.id
+$userName = null;   // users.name
+if ($deviceUserId !== null) {
+    $q = $conn->prepare('SELECT id, name FROM users WHERE device_user_id = ? LIMIT 1');
+    if ($q) {
+        $dev = (string)$deviceUserId;
+        $q->bind_param('s', $dev);
+        $q->execute();
+        $row = $q->get_result()->fetch_assoc();
+        $q->close();
+        if ($row) { $userId = (int)$row['id']; $userName = trim((string)$row['name']); }
+    }
+}
+if (($userName === null || $userName === '') && !empty($_SESSION['name'])) { $userName = (string)$_SESSION['name']; }
+if (($userName === null || $userName === '') && !empty($_SESSION['username'])) { $userName = (string)$_SESSION['username']; }
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -30,6 +45,8 @@ function ensureTable(mysqli $conn): void {
     $conn->query("CREATE TABLE IF NOT EXISTS user_locations (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         user_id INT NULL,
+        device_user_id VARCHAR(50) NULL,
+        user_name VARCHAR(150) NULL,
         latitude DECIMAL(10,7) NOT NULL,
         longitude DECIMAL(10,7) NOT NULL,
         accuracy_m INT NULL,
@@ -41,6 +58,18 @@ function ensureTable(mysqli $conn): void {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX (user_id)
     ) CHARACTER SET utf8mb4");
+
+    // Agar table pehle se bani hui hai to naye columns add kar do
+    $cols = [];
+    if ($rs = $conn->query("SHOW COLUMNS FROM user_locations")) {
+        while ($c = $rs->fetch_assoc()) { $cols[] = $c['Field']; }
+    }
+    if (!in_array('device_user_id', $cols, true)) {
+        $conn->query("ALTER TABLE user_locations ADD device_user_id VARCHAR(50) NULL AFTER user_id");
+    }
+    if (!in_array('user_name', $cols, true)) {
+        $conn->query("ALTER TABLE user_locations ADD user_name VARCHAR(150) NULL AFTER device_user_id");
+    }
 }
 
 function haversineKm(float $lat1, float $lon1, float $lat2, float $lon2): float {
@@ -89,6 +118,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
         exit;
     }
 
+    // Dashboard ko batao ke is login mein location save ho rahi hai (dobara na maange)
+    // Session ko jaldi chhod do, taake lambi network calls ke dauran baqi pages na ruken
+    $_SESSION['loc_saved'] = 1;
+    session_write_close();
+
     // 1) Address (reverse geocoding)
     $address = null;
     $geo = httpGetJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={$lat}&lon={$lng}");
@@ -116,13 +150,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
         ensureTable($conn);
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
         $st = $conn->prepare("INSERT INTO user_locations
-            (user_id, latitude, longitude, accuracy_m, address, distance_straight_km, distance_road_km, duration_min, ip_address)
-            VALUES (?,?,?,?,?,?,?,?,?)");
-        $st->bind_param('iddisddis', $userId, $lat, $lng, $acc, $address, $straight, $road, $mins, $ip);
+            (user_id, device_user_id, user_name, latitude, longitude, accuracy_m, address, distance_straight_km, distance_road_km, duration_min, ip_address)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+        $devStr = $deviceUserId !== null ? (string)$deviceUserId : null;
+        $st->bind_param('issddisddis', $userId, $devStr, $userName, $lat, $lng, $acc, $address, $straight, $road, $mins, $ip);
         $st->execute();
         $id = $conn->insert_id;
         $st->close();
     } catch (Throwable $e) {
+        session_start(); unset($_SESSION['loc_saved']); session_write_close();   // save fail hui, agli dafa dobara koshish ho
         http_response_code(500);
         echo json_encode(['ok' => false, 'error' => 'Database error']);
         exit;
@@ -132,6 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
         'ok'          => true,
         'id'          => $id,
         'address'     => $address,
+        'user_name'   => $userName,
         'straight_km' => $straight,
         'road_km'     => $road,
         'minutes'     => $mins,
@@ -197,7 +234,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
       <div class="box"><b id="time">-</b><span>Safar ka waqt (min)</span></div>
       <div class="box"><b id="straight">-</b><span>Seedhi distance (km)</span></div>
     </div>
-    <p id="addr" style="font-size:14px;margin-top:16px"></p>
+    <p id="addr" style="font-size:14px;margin-top:16px;white-space:pre-line"></p>
     <a id="gmaps" class="link" target="_blank" rel="noopener">Google Maps mein route kholein →</a>
   </div>
 
@@ -297,7 +334,7 @@ async function sendPosition(lat, lng, accuracy) {
     document.getElementById('road').textContent     = d.road_km ?? 'N/A';
     document.getElementById('time').textContent     = d.minutes ?? 'N/A';
     document.getElementById('straight').textContent = d.straight_km;
-    document.getElementById('addr').textContent     = '📌 Aap ki location: ' + (d.address || 'Address nahi mila');
+    document.getElementById('addr').textContent     = (d.user_name ? '👤 ' + d.user_name + '\n' : '') + '📌 Aap ki location: ' + (d.address || 'Address nahi mila');
     document.getElementById('gmaps').href           = d.maps_url;
     document.getElementById('result').style.display = 'block';
     help.style.display = 'none';
