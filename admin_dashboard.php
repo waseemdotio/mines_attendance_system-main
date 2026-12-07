@@ -233,6 +233,7 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         .c-coral   { --accent: #ff8f7a; }
         .c-lime    { --accent: #9bd66b; }
         .c-sand    { --accent: #ffe2b0; }
+        .c-violet  { --accent: #b79cff; }
 
         .row > div:nth-child(1) .dashboard-box { animation-delay: 0.15s; }
         .row > div:nth-child(2) .dashboard-box { animation-delay: 0.25s; }
@@ -242,6 +243,7 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         .row > div:nth-child(6) .dashboard-box { animation-delay: 0.65s; }
         .row > div:nth-child(7) .dashboard-box { animation-delay: 0.75s; }
         .row > div:nth-child(8) .dashboard-box { animation-delay: 0.85s; }
+        .row > div:nth-child(9) .dashboard-box { animation-delay: 0.95s; }
 
         @keyframes rise { from { opacity: 0; transform: translateY(32px) scale(0.97); } to { opacity: 1; transform: none; } }
         @keyframes fadeDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
@@ -379,6 +381,14 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
                     <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6.5L21 7"/></svg></div>
                     <h3>Email Monthly Late Report</h3>
                     <a href="mail_monthly_habitual_late.php" class="btn-go">Go to Monthly Late Report</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4">
+                <div class="dashboard-box c-violet">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
+                    <h3>Distance to Office</h3>
+                    <a href="location_distance.php" class="btn-go">Go to Location &amp; Distance</a>
                 </div>
             </div>
         </div>
