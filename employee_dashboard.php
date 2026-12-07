@@ -227,6 +227,8 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         .c-lime    { --accent: #9bd66b; }
         .c-sand    { --accent: #ffe2b0; }
         .c-violet  { --accent: #b79cff; }
+        .c-rose    { --accent: #ff7eb6; }
+        .c-sky     { --accent: #6ec6ff; }
 
         .row > div:nth-child(1) .dashboard-box { animation-delay: 0.15s; }
         .row > div:nth-child(2) .dashboard-box { animation-delay: 0.25s; }
@@ -347,13 +349,29 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
                 <div class="dashboard-box c-violet">
                     <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
                     <h3>Distance to Office</h3>
-                    <a href="location_distance.php" class="btn-go">View Location &amp; Distance</a>
+                    <a href="office_distance.php" class="btn-go">View Location &amp; Distance</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-3">
+                <div class="dashboard-box c-rose">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/><path d="M3 21h4M17 21h4"/></svg></div>
+                    <h3>My Locations</h3>
+                    <a href="my_locations.php" class="btn-go">View My Locations</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-3">
+                <div class="dashboard-box c-sky">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 12h6M10 16h6"/></svg></div>
+                    <h3>My Login Log</h3>
+                    <a href="my_login_log.php" class="btn-go">View My Login Log</a>
                 </div>
             </div>
         </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <?php include __DIR__ . '/auto_location.php'; ?>
+    <?php include __DIR__ . '/capture_location.php'; ?>
 </body>
 </html>

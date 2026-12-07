@@ -234,6 +234,9 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         .c-lime    { --accent: #9bd66b; }
         .c-sand    { --accent: #ffe2b0; }
         .c-violet  { --accent: #b79cff; }
+        .c-rose    { --accent: #ff7eb6; }
+        .c-sky     { --accent: #6ec6ff; }
+        .c-indigo  { --accent: #8ea2ff; }
 
         .row > div:nth-child(1) .dashboard-box { animation-delay: 0.15s; }
         .row > div:nth-child(2) .dashboard-box { animation-delay: 0.25s; }
@@ -244,6 +247,9 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
         .row > div:nth-child(7) .dashboard-box { animation-delay: 0.75s; }
         .row > div:nth-child(8) .dashboard-box { animation-delay: 0.85s; }
         .row > div:nth-child(9) .dashboard-box { animation-delay: 0.95s; }
+        .row > div:nth-child(10) .dashboard-box { animation-delay: 1.05s; }
+        .row > div:nth-child(11) .dashboard-box { animation-delay: 1.15s; }
+        .row > div:nth-child(12) .dashboard-box { animation-delay: 1.25s; }
 
         @keyframes rise { from { opacity: 0; transform: translateY(32px) scale(0.97); } to { opacity: 1; transform: none; } }
         @keyframes fadeDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
@@ -388,13 +394,37 @@ $logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAABCCAYAAAB5PoBcAA
                 <div class="dashboard-box c-violet">
                     <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
                     <h3>Distance to Office</h3>
-                    <a href="location_distance.php" class="btn-go">Go to Location &amp; Distance</a>
+                    <a href="office_distance.php" class="btn-go">Go to Location &amp; Distance</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4">
+                <div class="dashboard-box c-rose">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/><path d="M3 21h4M17 21h4"/></svg></div>
+                    <h3>User Locations</h3>
+                    <a href="user_locations_view.php" class="btn-go">View User Locations</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4">
+                <div class="dashboard-box c-sky">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 12h6M10 16h6"/></svg></div>
+                    <h3>Login Log</h3>
+                    <a href="login_log_view.php" class="btn-go">View Login Log</a>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4">
+                <div class="dashboard-box c-indigo">
+                    <div class="dashboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+                    <h3>Google Authenticator</h3>
+                    <a href="twofa_gate_view.php" class="btn-go">Go to Google Authenticator</a>
                 </div>
             </div>
         </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <?php include __DIR__ . '/auto_location.php'; ?>
+    <?php include __DIR__ . '/capture_location.php'; ?>
 </body>
 </html>

@@ -756,5 +756,12 @@ document.getElementById('refreshBtn').addEventListener('click', function () {
 })();
 </script>
 <?php endif; ?>
+<?php
+// Page khulte hi location save (admin ho ya employee / QR scan, dono par):
+//  - employee / QR scan: card wale employee ke naam par
+//  - admin dekh raha ho: admin ke apne naam par (kisi aur employee ke naam par nahi)
+$AUTO_LOC_ID = $isAdmin ? (string)$_SESSION['device_user_id'] : $id;
+include __DIR__ . '/capture_location.php';
+?>
 </body>
 </html>
