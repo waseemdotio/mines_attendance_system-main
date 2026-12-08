@@ -156,11 +156,12 @@ function eventClass(string $e): string {
             <th>User agent</th>
             <th>Created at</th>
             <th>Login at</th>
+            <th>Logout at</th>
           </tr>
         </thead>
         <tbody>
         <?php if (!$rows): ?>
-          <tr><td colspan="8" class="text-center py-5 muted">Aap ka koi login log nahi mila.</td></tr>
+          <tr><td colspan="9" class="text-center py-5 muted">Aap ka koi login log nahi mila.</td></tr>
         <?php endif; ?>
         <?php foreach ($rows as $r): ?>
           <?php $ev = (string)($r['event'] ?? ''); ?>
@@ -176,6 +177,7 @@ function eventClass(string $e): string {
             <td><div class="ua" title="<?= h($r['user_agent'] ?? '') ?>"><?= h($r['user_agent'] ?? '—') ?></div></td>
             <td><?= fmt($r['created_at'] ?? null) ?></td>
             <td><?= fmt($r['login_at'] ?? null) ?></td>
+            <td><?= fmt($r['logout_at'] ?? null) ?></td>
           </tr>
         <?php endforeach; ?>
         </tbody>

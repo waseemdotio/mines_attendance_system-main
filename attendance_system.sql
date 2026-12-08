@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Dec 02, 2026 at 11:21 AM
+-- Generation Time: Dec 06, 2026 at 07:02 AM
 -- Server version: 10.11.19-MariaDB
 -- PHP Version: 8.5.13
 
@@ -51723,7 +51723,158 @@ INSERT INTO `attendance` (`id`, `uid`, `device_user_id`, `name`, `state`, `date`
 (51666, 4279, '184', '', '1', '2026-12-02', '09:49:34', '0'),
 (51667, 4280, '18', '', '15', '2026-12-02', '10:02:06', '0'),
 (51668, 4281, '114', '', '15', '2026-12-02', '10:05:02', '0'),
-(51669, 4282, '151', '', '1', '2026-12-02', '10:16:21', '0');
+(51669, 4282, '151', '', '1', '2026-12-02', '10:16:21', '0'),
+(51670, 4283, '72', '', '15', '2026-12-02', '20:04:18', '0'),
+(51671, 4284, '22', '', '15', '2026-12-03', '06:56:38', '0'),
+(51672, 4285, '14', '', '1', '2026-12-03', '08:13:03', '0'),
+(51673, 4286, '32', '', '1', '2026-12-03', '08:13:18', '0'),
+(51674, 4287, '34', '', '15', '2026-12-03', '08:24:32', '0'),
+(51675, 4288, '190', '', '1', '2026-12-03', '08:29:15', '0'),
+(51676, 4289, '79', '', '1', '2026-12-03', '08:32:19', '0'),
+(51677, 4290, '5', '', '15', '2026-12-03', '08:35:34', '0'),
+(51678, 4291, '25', '', '15', '2026-12-03', '08:38:09', '0'),
+(51679, 4292, '82', '', '15', '2026-12-03', '08:39:07', '0'),
+(51680, 4293, '7', '', '15', '2026-12-03', '08:44:27', '0'),
+(51681, 4294, '31', '', '1', '2026-12-03', '08:48:56', '0'),
+(51682, 4295, '23', '', '1', '2026-12-03', '08:49:31', '0'),
+(51683, 4296, '2', '', '1', '2026-12-03', '08:52:20', '0'),
+(51684, 4297, '47', '', '1', '2026-12-03', '08:54:01', '0'),
+(51685, 4298, '19', '', '15', '2026-12-03', '08:54:07', '0'),
+(51686, 4299, '158', '', '15', '2026-12-03', '08:55:32', '0'),
+(51687, 4300, '88', '', '1', '2026-12-03', '08:56:42', '0'),
+(51688, 4301, '51', '', '1', '2026-12-03', '08:58:19', '0'),
+(51689, 4302, '21', '', '1', '2026-12-03', '08:59:56', '0'),
+(51690, 4303, '40', '', '15', '2026-12-03', '09:04:59', '0'),
+(51691, 4304, '142', '', '15', '2026-12-03', '09:10:14', '0'),
+(51692, 4305, '103', '', '15', '2026-12-03', '09:10:19', '0'),
+(51693, 4306, '10', '', '1', '2026-12-03', '09:10:36', '0'),
+(51694, 4307, '16', '', '1', '2026-12-03', '09:10:54', '0'),
+(51695, 4308, '109', '', '15', '2026-12-03', '09:11:45', '0'),
+(51696, 4309, '65', '', '15', '2026-12-03', '09:11:54', '0'),
+(51697, 4310, '66', '', '15', '2026-12-03', '09:12:44', '0'),
+(51698, 4311, '145', '', '15', '2026-12-03', '09:12:50', '0'),
+(51699, 4312, '46', '', '15', '2026-12-03', '09:14:57', '0'),
+(51700, 4313, '152', '', '15', '2026-12-03', '09:15:12', '0'),
+(51701, 4314, '48', '', '1', '2026-12-03', '09:17:18', '0'),
+(51702, 4315, '20', '', '15', '2026-12-03', '09:17:31', '0'),
+(51703, 4316, '189', '', '15', '2026-12-03', '09:17:39', '0'),
+(51704, 4317, '26', '', '15', '2026-12-03', '09:20:21', '0'),
+(51705, 4318, '42', '', '1', '2026-12-03', '09:20:45', '0'),
+(51706, 4319, '90', '', '1', '2026-12-03', '09:22:24', '0'),
+(51707, 4320, '58', '', '15', '2026-12-03', '09:22:32', '0'),
+(51708, 4321, '177', '', '15', '2026-12-03', '09:23:11', '0'),
+(51709, 4322, '162', '', '1', '2026-12-03', '09:23:51', '0'),
+(51710, 4323, '133', '', '1', '2026-12-03', '09:24:45', '0'),
+(51711, 4324, '130', '', '15', '2026-12-03', '09:25:04', '0'),
+(51712, 4325, '74', '', '1', '2026-12-03', '09:25:18', '0'),
+(51713, 4326, '184', '', '1', '2026-12-03', '09:25:39', '0'),
+(51714, 4327, '105', '', '1', '2026-12-03', '09:25:46', '0'),
+(51715, 4328, '119', '', '15', '2026-12-03', '09:26:07', '0'),
+(51716, 4329, '77', '', '1', '2026-12-03', '09:26:31', '0'),
+(51717, 4330, '60', '', '15', '2026-12-03', '09:27:37', '0'),
+(51718, 4331, '144', '', '15', '2026-12-03', '09:27:49', '0'),
+(51719, 4332, '43', '', '1', '2026-12-03', '09:28:06', '0'),
+(51720, 4333, '41', '', '1', '2026-12-03', '09:29:07', '0'),
+(51721, 4334, '37', '', '15', '2026-12-03', '09:29:13', '0'),
+(51722, 4335, '176', '', '1', '2026-12-03', '09:29:58', '0'),
+(51723, 4336, '185', '', '1', '2026-12-03', '09:30:22', '0'),
+(51724, 4337, '137', '', '1', '2026-12-03', '09:31:20', '0'),
+(51725, 4338, '111', '', '1', '2026-12-03', '09:31:26', '0'),
+(51726, 4339, '38', '', '1', '2026-12-03', '09:31:42', '0'),
+(51727, 4340, '161', '', '1', '2026-12-03', '09:33:43', '0'),
+(51728, 4341, '50', '', '15', '2026-12-03', '09:35:44', '0'),
+(51729, 4342, '81', '', '15', '2026-12-03', '09:39:00', '0'),
+(51730, 4343, '153', '', '1', '2026-12-03', '09:39:05', '0'),
+(51731, 4344, '139', '', '1', '2026-12-03', '09:39:19', '0'),
+(51732, 4345, '187', '', '1', '2026-12-03', '09:39:40', '0'),
+(51733, 4346, '59', '', '15', '2026-12-03', '09:39:49', '0'),
+(51734, 4347, '114', '', '15', '2026-12-03', '09:39:57', '0'),
+(51735, 4348, '89', '', '1', '2026-12-03', '09:40:23', '0'),
+(51736, 4349, '123', '', '1', '2026-12-03', '09:42:07', '0'),
+(51737, 4350, '75', '', '15', '2026-12-03', '09:42:25', '0'),
+(51738, 4351, '126', '', '15', '2026-12-03', '09:43:11', '0'),
+(51739, 4352, '151', '', '1', '2026-12-03', '09:43:49', '0'),
+(51740, 4353, '159', '', '1', '2026-12-03', '09:44:56', '0'),
+(51741, 4354, '186', '', '1', '2026-12-03', '09:48:57', '0'),
+(51742, 4355, '18', '', '15', '2026-12-03', '09:49:24', '0'),
+(51743, 4356, '45', '', '1', '2026-12-03', '09:51:33', '0'),
+(51744, 4357, '127', '', '1', '2026-12-03', '09:53:03', '0'),
+(51745, 4358, '36', '', '15', '2026-12-03', '09:54:33', '0'),
+(51746, 4359, '147', '', '1', '2026-12-03', '09:54:52', '0'),
+(51747, 4360, '120', '', '1', '2026-12-03', '10:00:58', '0'),
+(51748, 4361, '72', '', '15', '2026-12-03', '20:06:14', '0'),
+(51749, 4362, '22', '', '15', '2026-12-04', '06:52:09', '0'),
+(51750, 4363, '14', '', '1', '2026-12-04', '08:17:45', '0'),
+(51751, 4364, '158', '', '15', '2026-12-04', '08:19:36', '0'),
+(51752, 4365, '105', '', '1', '2026-12-04', '08:26:19', '0'),
+(51753, 4366, '23', '', '1', '2026-12-04', '08:29:49', '0'),
+(51754, 4367, '34', '', '15', '2026-12-04', '08:29:56', '0'),
+(51755, 4368, '20', '', '15', '2026-12-04', '08:35:37', '0'),
+(51756, 4369, '32', '', '1', '2026-12-04', '08:35:55', '0'),
+(51757, 4370, '25', '', '15', '2026-12-04', '08:37:02', '0'),
+(51758, 4371, '82', '', '15', '2026-12-04', '08:41:08', '0'),
+(51759, 4372, '190', '', '1', '2026-12-04', '08:43:19', '0'),
+(51760, 4373, '79', '', '1', '2026-12-04', '08:44:02', '0'),
+(51761, 4374, '7', '', '15', '2026-12-04', '08:50:28', '0'),
+(51762, 4375, '31', '', '1', '2026-12-04', '08:50:56', '0'),
+(51763, 4376, '75', '', '15', '2026-12-04', '08:57:16', '3'),
+(51764, 4377, '88', '', '1', '2026-12-04', '08:57:59', '3'),
+(51765, 4378, '114', '', '15', '2026-12-04', '09:00:56', '3'),
+(51766, 4379, '47', '', '1', '2026-12-04', '09:01:31', '3'),
+(51767, 4380, '16', '', '1', '2026-12-04', '09:01:40', '3'),
+(51768, 4381, '51', '', '1', '2026-12-04', '09:03:50', '3'),
+(51769, 4382, '66', '', '15', '2026-12-04', '09:05:34', '3'),
+(51770, 4383, '5', '', '15', '2026-12-04', '09:06:06', '3'),
+(51771, 4384, '2', '', '1', '2026-12-04', '09:08:31', '3'),
+(51772, 4385, '48', '', '1', '2026-12-04', '09:09:37', '3'),
+(51773, 4386, '40', '', '15', '2026-12-04', '09:13:36', '3'),
+(51774, 4387, '90', '', '1', '2026-12-04', '09:15:19', '3'),
+(51775, 4388, '103', '', '15', '2026-12-04', '09:17:27', '3'),
+(51776, 4389, '189', '', '15', '2026-12-04', '09:17:37', '3'),
+(51777, 4390, '142', '', '15', '2026-12-04', '09:17:51', '3'),
+(51778, 4391, '46', '', '15', '2026-12-04', '09:18:02', '3'),
+(51779, 4392, '109', '', '15', '2026-12-04', '09:18:17', '3'),
+(51780, 4393, '145', '', '15', '2026-12-04', '09:18:23', '3'),
+(51781, 4394, '21', '', '1', '2026-12-04', '09:18:39', '3'),
+(51782, 4395, '19', '', '15', '2026-12-04', '09:20:31', '3'),
+(51783, 4396, '26', '', '15', '2026-12-04', '09:21:19', '3'),
+(51784, 4397, '144', '', '15', '2026-12-04', '09:22:29', '3'),
+(51785, 4398, '81', '', '15', '2026-12-04', '09:23:58', '3'),
+(51786, 4399, '126', '', '15', '2026-12-04', '09:24:25', '3'),
+(51787, 4400, '41', '', '1', '2026-12-04', '09:25:23', '3'),
+(51788, 4401, '111', '', '1', '2026-12-04', '09:25:31', '3'),
+(51789, 4402, '185', '', '1', '2026-12-04', '09:26:26', '3'),
+(51790, 4403, '123', '', '1', '2026-12-04', '09:26:40', '3'),
+(51791, 4404, '58', '', '15', '2026-12-04', '09:27:16', '3'),
+(51792, 4405, '36', '', '15', '2026-12-04', '09:27:30', '3'),
+(51793, 4406, '43', '', '1', '2026-12-04', '09:28:06', '3'),
+(51794, 4407, '188', '', '1', '2026-12-04', '09:28:24', '3'),
+(51795, 4408, '137', '', '1', '2026-12-04', '09:30:10', '3'),
+(51796, 4409, '18', '', '1', '2026-12-04', '09:31:23', '3'),
+(51797, 4410, '89', '', '1', '2026-12-04', '09:32:15', '3'),
+(51798, 4411, '55', '', '1', '2026-12-04', '09:32:18', '3'),
+(51799, 4412, '127', '', '1', '2026-12-04', '09:32:22', '3'),
+(51800, 4413, '130', '', '15', '2026-12-04', '09:32:29', '3'),
+(51801, 4414, '60', '', '15', '2026-12-04', '09:32:37', '3'),
+(51802, 4415, '38', '', '1', '2026-12-04', '09:34:33', '3'),
+(51803, 4416, '177', '', '15', '2026-12-04', '09:35:46', '3'),
+(51804, 4417, '77', '', '1', '2026-12-04', '09:35:53', '3'),
+(51805, 4418, '37', '', '15', '2026-12-04', '09:37:32', '3'),
+(51806, 4419, '176', '', '1', '2026-12-04', '09:37:44', '3'),
+(51807, 4420, '187', '', '1', '2026-12-04', '09:38:11', '3'),
+(51808, 4421, '133', '', '1', '2026-12-04', '09:38:29', '3'),
+(51809, 4422, '139', '', '1', '2026-12-04', '09:39:51', '3'),
+(51810, 4423, '59', '', '15', '2026-12-04', '09:39:56', '3'),
+(51811, 4424, '162', '', '1', '2026-12-04', '09:40:02', '3'),
+(51812, 4425, '184', '', '1', '2026-12-04', '09:40:36', '3'),
+(51813, 4426, '50', '', '15', '2026-12-04', '09:45:16', '3'),
+(51814, 4427, '161', '', '1', '2026-12-04', '09:46:58', '3'),
+(51815, 4428, '120', '', '1', '2026-12-04', '09:49:17', '3'),
+(51816, 4429, '45', '', '1', '2026-12-04', '10:01:26', '3'),
+(51817, 4430, '6', '', '15', '2026-12-04', '10:02:05', '3'),
+(51818, 4431, '186', '', '1', '2026-12-04', '10:09:16', '3'),
+(51819, 4432, '173', '', '1', '2026-12-04', '10:09:42', '3'),
+(51820, 4433, '10', '', '1', '2026-12-04', '11:01:59', '3');
 
 -- --------------------------------------------------------
 
@@ -51864,7 +52015,6 @@ INSERT INTO `device_users` (`id`, `device_user_id`, `name`, `email`, `role`, `fi
 (130, 22, 'Majeed Sweeper', NULL, 'user', NULL, NULL, NULL, 'Sweeper', NULL, NULL, '2025-03-10 11:06:51'),
 (131, 28, 'Muhammad Muzamil Sweeper', NULL, 'user', NULL, NULL, NULL, 'Sweeper', NULL, NULL, '2025-03-10 11:06:51'),
 (132, 132, 'Allah Ditta Sweeper', NULL, 'user', NULL, NULL, NULL, ' Sweeper', NULL, NULL, '2025-03-10 11:06:51'),
-(304, 3, '3', NULL, 'user', NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-30 08:13:40'),
 (305, 32, 'Summera Rashid', NULL, 'user', NULL, NULL, NULL, 'N/Q', NULL, NULL, '2026-11-30 08:13:40'),
 (307, 67, 'Sufia Ather', NULL, 'user', NULL, NULL, NULL, 'Assistant', NULL, NULL, '2026-11-30 08:13:40'),
 (308, 71, 'Fazila Javed', NULL, 'user', NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-30 08:13:40'),
@@ -51895,16 +52045,9 @@ CREATE TABLE `leaves_record` (
   `end_date` date NOT NULL,
   `description` text DEFAULT NULL,
   `proof_image` varchar(255) DEFAULT NULL,
-  `status` enum('pending','approved','rejected') DEFAULT 'pending',
+  `status` enum('pending','approved','rejected','completed') DEFAULT 'pending',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `leaves_record`
---
-
-INSERT INTO `leaves_record` (`id`, `device_user_id`, `start_date`, `end_date`, `description`, `proof_image`, `status`, `created_at`) VALUES
-(39, 138, '2026-12-03', '2026-12-03', 'NA', '3a55676a2f6e5fd047268824.png', 'approved', '2026-12-02 07:58:16');
 
 -- --------------------------------------------------------
 
@@ -51930,6 +52073,87 @@ INSERT INTO `occasional_leaves` (`id`, `start_date`, `end_date`, `description`, 
 (6, '2025-03-31', '2025-04-03', 'Eid Holidays', '2025-03-10 04:50:01'),
 (7, '2026-11-09', '2026-11-09', 'Iqbal Day', '2026-11-30 09:32:49'),
 (8, '2026-12-25', '2026-11-25', 'Christmas', '2026-11-30 09:33:07');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `twofa_gate`
+--
+
+CREATE TABLE `twofa_gate` (
+  `id` tinyint(3) UNSIGNED NOT NULL,
+  `secret` varchar(64) NOT NULL,
+  `confirmed` tinyint(1) NOT NULL DEFAULT 0,
+  `last_step` bigint(20) NOT NULL DEFAULT 0,
+  `fail_count` int(11) NOT NULL DEFAULT 0,
+  `locked_until` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `setup_at` datetime DEFAULT NULL,
+  `setup_ip` varchar(45) DEFAULT NULL,
+  `setup_device` varchar(120) DEFAULT NULL,
+  `last_scan_at` datetime DEFAULT NULL,
+  `last_scan_ip` varchar(45) DEFAULT NULL,
+  `last_scan_device` varchar(120) DEFAULT NULL,
+  `last_user_id` varchar(50) DEFAULT NULL,
+  `last_user_name` varchar(150) DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `twofa_gate`
+--
+
+INSERT INTO `twofa_gate` (`id`, `secret`, `confirmed`, `last_step`, `fail_count`, `locked_until`, `created_at`, `setup_at`, `setup_ip`, `setup_device`, `last_scan_at`, `last_scan_ip`, `last_scan_device`, `last_user_id`, `last_user_name`) VALUES
+(1, 'IN6VYN3E4JHQ34UPYCF7LL4PR7WDWZAE', 1, 59882749, 0, 0, '2026-12-05 10:03:24', '2026-12-05 10:25:47', '::1', 'Computer - Windows - Chrome', '2026-12-05 19:55:06', '::1', 'Computer - Windows - Chrome', '145', 'mubashir DBA');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `twofa_log`
+--
+
+CREATE TABLE `twofa_log` (
+  `id` int(10) UNSIGNED NOT NULL,
+  `event` varchar(20) NOT NULL,
+  `ip_address` varchar(45) DEFAULT NULL,
+  `device` varchar(120) DEFAULT NULL,
+  `user_agent` varchar(255) DEFAULT NULL,
+  `device_user_id` varchar(50) DEFAULT NULL,
+  `user_name` varchar(150) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `login_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `twofa_log`
+--
+
+INSERT INTO `twofa_log` (`id`, `event`, `ip_address`, `device`, `user_agent`, `device_user_id`, `user_name`, `created_at`, `login_at`) VALUES
+(4, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '145', 'mubashir DBA', '2026-12-05 10:30:37', '2026-12-05 10:30:59'),
+(5, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '177', 'Asim Riaz NA', '2026-12-05 10:42:57', '2026-12-05 10:43:13'),
+(6, 'wrong_code', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 10:47:55', NULL),
+(7, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '177', 'Asim Riaz NA', '2026-12-05 11:02:36', '2026-12-05 11:02:50'),
+(8, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '177', 'Asim Riaz NA', '2026-12-05 13:54:11', '2026-12-05 13:54:24'),
+(9, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 13:57:37', '2026-12-05 13:59:53'),
+(10, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '300', 'Ali', '2026-12-05 14:05:04', '2026-12-05 14:07:20'),
+(11, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '300', 'Ali', '2026-12-05 14:08:18', '2026-12-05 14:08:42'),
+(12, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '177', 'Asim Riaz NA', '2026-12-05 14:08:59', '2026-12-05 14:09:12'),
+(13, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 14:11:49', NULL),
+(14, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 14:16:42', NULL),
+(15, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 14:17:48', NULL),
+(16, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 14:24:08', NULL),
+(17, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 14:32:29', NULL),
+(18, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 14:37:54', '2026-12-05 14:38:10'),
+(19, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '145', 'mubashir DBA', '2026-12-05 14:39:21', '2026-12-05 14:39:34'),
+(20, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 14:40:23', '2026-12-05 14:41:01'),
+(21, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 14:54:15', '2026-12-05 14:55:09'),
+(22, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '145', 'mubashir DBA', '2026-12-05 15:01:49', '2026-12-05 15:02:07'),
+(23, 'wrong_code', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 19:14:02', NULL),
+(24, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', NULL, NULL, '2026-12-05 19:14:11', NULL),
+(25, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 19:15:14', '2026-12-05 19:15:30'),
+(26, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '145', 'mubashir DBA', '2026-12-05 19:16:46', '2026-12-05 19:17:01'),
+(27, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '177', 'Asim Riaz NA', '2026-12-05 19:31:05', '2026-12-05 19:31:20'),
+(28, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '190', 'Waseem Nawaz', '2026-12-05 19:51:04', '2026-12-05 19:51:19'),
+(29, 'verify_ok', '::1', 'Computer - Windows - Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', '145', 'mubashir DBA', '2026-12-05 19:55:06', '2026-12-05 19:55:36');
 
 -- --------------------------------------------------------
 
@@ -52018,7 +52242,7 @@ INSERT INTO `users` (`id`, `device_user_id`, `name`, `email`, `password`, `role`
 (72, 19, 'Zain Ul Abdin Tracer', NULL, NULL, 'employee', 'Draftsman', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (73, 133, 'Shabana Babar', NULL, NULL, 'employee', 'C/O', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (74, 113, 'Mr. Muhammad Rizwan', NULL, NULL, 'employee', 'A/O', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
-(75, 190, 'waseem Nawaz prog', 'admin2.mmd@gmail.com', '$2y$10$20M10DzkBa.m3Zm14RD6SO3Ma6GyZNUyBzYEfQ4/CyE0t22YFR7ia', 'admin', 'Computer Programmer', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
+(75, 190, 'Waseem Nawaz', 'wn954612@gmail.com', '$2y$12$czFBshUB9mHN68c/0b6By.m3sRZcfDD9.GBL52kvT4yXkjOzm5WqS', 'employee', 'Computer Programmer', NULL, NULL, 'uploads/profile_pictures/user_190_f59473cde6a24f36.jpg', '2026-11-30 08:59:41', 'Active'),
 (77, 60, 'Shakeel Ahmed', NULL, NULL, 'employee', 'Driller', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (78, 51, 'Khurram Shahzad', NULL, NULL, 'employee', 'J/C', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (79, 66, 'Muhammad Asif', NULL, NULL, 'employee', 'J/C', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
@@ -52070,7 +52294,6 @@ INSERT INTO `users` (`id`, `device_user_id`, `name`, `email`, `password`, `role`
 (130, 22, 'Majeed Sweeper', NULL, NULL, 'employee', 'Sweeper', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (131, 28, 'Muhammad Muzamil Sweeper', NULL, NULL, 'employee', 'Sweeper', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (132, 132, 'Allah Ditta Sweeper', NULL, NULL, 'employee', ' Sweeper', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
-(304, 3, '3', NULL, NULL, 'employee', NULL, NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (305, 32, 'Summera Rashid', NULL, NULL, 'employee', 'N/Q', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (307, 67, 'Sufia Ather', NULL, NULL, 'employee', 'Assistant', NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
 (308, 71, 'Fazila Javed', NULL, NULL, 'employee', NULL, NULL, NULL, NULL, '2026-11-30 08:59:41', 'Active'),
@@ -52107,7 +52330,6 @@ CREATE TABLE `users1` (
 
 INSERT INTO `users1` (`userid`, `name`, `Designation`, `Posting`) VALUES
 (2, 'Mr. Hafiz Shakeel', 'Assistant', 'Head Quarter'),
-(3, '3', '', 'Head Quarter'),
 (5, 'Rana Amir Shahzad', 'Assistant', 'Head Quarter'),
 (6, 'Khurram Saleem', 'Helper', 'Head Quarter'),
 (7, 'Zahid ur Rehman', 'N/Q', 'Head Quarter'),
@@ -52203,7 +52425,7 @@ INSERT INTO `users1` (`userid`, `name`, `Designation`, `Posting`) VALUES
 (134, 'Naveed Ahmad', 'Manager', 'Head Quarter'),
 (136, 'Ali sher A.D', 'Assistant Director', 'Head Quarter'),
 (137, 'Uzma Shahzadi N.Q', 'N/Q', 'Head Quarter'),
-(138, 'Arslan Haider A.D', 'Assistant Director', 'Leave'),
+(138, 'Arslan Haider A.D', 'Assistant Director', 'Head Quarter'),
 (139, 'Kalsoom Bibi N.Q', 'N/Q', 'Head Quarter'),
 (140, 'M.Amjad NQ', 'N/Q', 'Head Quarter'),
 (142, 'M. Iqbal Draftsman', 'Draftsman', 'Head Quarter'),
@@ -52270,6 +52492,18 @@ ALTER TABLE `occasional_leaves`
   ADD PRIMARY KEY (`id`);
 
 --
+-- Indexes for table `twofa_gate`
+--
+ALTER TABLE `twofa_gate`
+  ADD PRIMARY KEY (`id`);
+
+--
+-- Indexes for table `twofa_log`
+--
+ALTER TABLE `twofa_log`
+  ADD PRIMARY KEY (`id`);
+
+--
 -- Indexes for table `users`
 --
 ALTER TABLE `users`
@@ -52290,7 +52524,7 @@ ALTER TABLE `users1`
 -- AUTO_INCREMENT for table `attendance`
 --
 ALTER TABLE `attendance`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=51670;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=51821;
 
 --
 -- AUTO_INCREMENT for table `device_users`
@@ -52309,6 +52543,12 @@ ALTER TABLE `leaves_record`
 --
 ALTER TABLE `occasional_leaves`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=9;
+
+--
+-- AUTO_INCREMENT for table `twofa_log`
+--
+ALTER TABLE `twofa_log`
+  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=30;
 
 --
 -- Constraints for dumped tables

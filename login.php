@@ -157,8 +157,63 @@ function tf_row($conn): ?array {
 // Table `twofa_log`  : one row for every 2FA attempt (event, IP address, device/browser, time).
 //                      After the same person logs in, device_user_id + user_name are filled in too.
 // Table `twofa_gate` : extra columns show the first setup scan and the latest scan/login.
+// ---- Waqt aur IP: system (server) se ----
+// Waqt server ki ghari se aata hai (Pakistan time), DB ya php.ini ke timezone par depend nahi.
+// Doosra timezone chahiye to neeche 'Asia/Karachi' badal dein.
+if (!defined('TWOFA_TZ')) { define('TWOFA_TZ', 'Asia/Karachi'); }
+// Agar site kisi apne reverse proxy ke peeche hai to us proxy ke IP yahan likhein (jaise ['10.0.0.5']).
+// Railway jaise proxy (100.64.x.x) aur isi computer ka proxy pehle se trusted hain.
+if (!defined('TWOFA_TRUSTED_PROXIES')) { define('TWOFA_TRUSTED_PROXIES', []); }
+
+function tf_now(): string {
+    try { return (new DateTime('now', new DateTimeZone(TWOFA_TZ)))->format('Y-m-d H:i:s'); }
+    catch (Throwable $e) { return date('Y-m-d H:i:s'); }
+}
+function tf_ip_is_local(string $ip): bool {          // browser isi computer par (localhost)
+    return $ip === '::1' || $ip === '::ffff:127.0.0.1' || strpos($ip, '127.') === 0;
+}
+function tf_ip_trusted_proxy(string $ip): bool {
+    if (tf_ip_is_local($ip)) { return true; }
+    if (in_array($ip, TWOFA_TRUSTED_PROXIES, true)) { return true; }
+    $long = ip2long($ip);
+    return $long !== false && (($long & 0xFFC00000) === 0x64400000);   // 100.64.0.0/10 (Railway waghera)
+}
+// is computer ka asli network IP (jaise 192.168.3.141)
+function tf_server_lan_ip(): string {
+    static $cache = null;
+    if ($cache !== null) { return $cache; }
+    $ip = (string)($_SERVER['SERVER_ADDR'] ?? '');
+    if ($ip === '' || tf_ip_is_local($ip) || !filter_var($ip, FILTER_VALIDATE_IP)) {
+        $ip = '';
+        $s = @stream_socket_client('udp://8.8.8.8:53', $en, $es, 1);   // koi data nahi bheja jata, sirf raasta dekha jata hai
+        if ($s) {
+            $n = (string)stream_socket_get_name($s, false);
+            fclose($s);
+            $ip = trim(preg_replace('/:\d+$/', '', $n), '[]');
+        }
+        if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP) || tf_ip_is_local($ip)) {
+            $h = gethostbyname((string)gethostname());
+            $ip = (filter_var($h, FILTER_VALIDATE_IP) && !tf_ip_is_local($h)) ? $h : '';
+        }
+    }
+    return $cache = $ip;
+}
 function tf_client_ip(): string {
-    return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $ip = $remote;
+    // proxy ke peeche ho to asli client ka IP (sirf trusted proxy ke headers par bharosa)
+    if (tf_ip_trusted_proxy($remote)) {
+        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR'] as $h) {
+            $v = trim(explode(',', (string)($_SERVER[$h] ?? ''))[0]);
+            if ($v !== '' && filter_var($v, FILTER_VALIDATE_IP)) { $ip = $v; break; }
+        }
+    }
+    // isi computer ke browser se login ho to ::1 / 127.0.0.1 ki jagah computer ka asli IP
+    if (tf_ip_is_local($ip)) {
+        $lan = tf_server_lan_ip();
+        if ($lan !== '') { $ip = $lan; }
+    }
+    return substr($ip, 0, 45);
 }
 function tf_device(): string {
     $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
@@ -187,8 +242,12 @@ function tf_ensure_log($conn): void {
         device_user_id VARCHAR(50) NULL,
         user_name VARCHAR(150) NULL,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        login_at DATETIME NULL
+        login_at DATETIME NULL,
+        logout_at DATETIME NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // purani table mein logout_at nahi to bana do
+    $lc = $conn->query("SHOW COLUMNS FROM twofa_log LIKE 'logout_at'");
+    if ($lc && $lc->num_rows === 0) { $conn->query("ALTER TABLE twofa_log ADD COLUMN logout_at DATETIME NULL AFTER login_at"); }
     $cols = [
         'setup_at'         => 'DATETIME NULL',
         'setup_ip'         => 'VARCHAR(45) NULL',
@@ -209,8 +268,9 @@ function tf_log($conn, string $event): int {
     try {
         $ip = tf_client_ip(); $dev = tf_device();
         $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
-        $st = $conn->prepare("INSERT INTO twofa_log (event, ip_address, device, user_agent) VALUES (?, ?, ?, ?)");
-        $st->bind_param('ssss', $event, $ip, $dev, $ua);
+        $now = tf_now();   // system (server) ka waqt
+        $st = $conn->prepare("INSERT INTO twofa_log (event, ip_address, device, user_agent, created_at) VALUES (?, ?, ?, ?, ?)");
+        $st->bind_param('sssss', $event, $ip, $dev, $ua, $now);
         $st->execute();
         $id = (int)$conn->insert_id;
         $st->close();
@@ -220,13 +280,13 @@ function tf_log($conn, string $event): int {
 // the code was correct: remember who/what/where in twofa_gate
 function tf_gate_scan_info($conn, bool $firstSetup): void {
     try {
-        $ip = tf_client_ip(); $dev = tf_device();
+        $ip = tf_client_ip(); $dev = tf_device(); $now = tf_now();
         if ($firstSetup) {
-            $st = $conn->prepare("UPDATE twofa_gate SET setup_at = NOW(), setup_ip = ?, setup_device = ?, last_scan_at = NOW(), last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
-            $st->bind_param('ssss', $ip, $dev, $ip, $dev);
+            $st = $conn->prepare("UPDATE twofa_gate SET setup_at = ?, setup_ip = ?, setup_device = ?, last_scan_at = ?, last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
+            $st->bind_param('ssssss', $now, $ip, $dev, $now, $ip, $dev);
         } else {
-            $st = $conn->prepare("UPDATE twofa_gate SET last_scan_at = NOW(), last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
-            $st->bind_param('ss', $ip, $dev);
+            $st = $conn->prepare("UPDATE twofa_gate SET last_scan_at = ?, last_scan_ip = ?, last_scan_device = ? WHERE id = 1");
+            $st->bind_param('sss', $now, $ip, $dev);
         }
         $st->execute(); $st->close();
     } catch (Throwable $e) { error_log('login.php 2FA gate info: ' . $e->getMessage()); }
@@ -241,8 +301,9 @@ function tf_link_login($conn, $deviceUserId): void {
         $uid = (string)$deviceUserId; $name = (string)$name;
         $logId = (int)($_SESSION['twofa_log_id'] ?? 0);
         if ($logId > 0) {
-            $u = $conn->prepare("UPDATE twofa_log SET device_user_id = ?, user_name = ?, login_at = NOW() WHERE id = ?");
-            $u->bind_param('ssi', $uid, $name, $logId);
+            $now = tf_now();   // system (server) ka waqt
+            $u = $conn->prepare("UPDATE twofa_log SET device_user_id = ?, user_name = ?, login_at = ? WHERE id = ?");
+            $u->bind_param('sssi', $uid, $name, $now, $logId);
             $u->execute(); $u->close();
         }
         $g = $conn->prepare("UPDATE twofa_gate SET last_user_id = ?, last_user_name = ? WHERE id = 1");
