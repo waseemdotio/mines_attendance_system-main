@@ -126,8 +126,10 @@ function httpGetJson(string $url): ?array {
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT        => 10,
-        CURLOPT_USERAGENT      => 'MinesLocationApp/1.0 (contact: admin@example.com)',
-        CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+        CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_USERAGENT      => 'MinesAttendanceSystem/1.0 (attendance location lookup)',
+        CURLOPT_HTTPHEADER     => ['Accept: application/json', 'Accept-Language: en'],
     ]);
     $body = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -135,6 +137,23 @@ function httpGetJson(string $url): ?array {
     if ($body === false || $code !== 200) return null;
     $json = json_decode($body, true);
     return is_array($json) ? $json : null;
+}
+
+// Address nikalna: pehle OpenStreetMap (Nominatim), na mile to BigDataCloud
+function reverseGeocode(float $lat, float $lng): ?string {
+    $geo = httpGetJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=' . $lat . '&lon=' . $lng);
+    if ($geo && !empty($geo['display_name'])) { return (string)$geo['display_name']; }
+
+    $bd = httpGetJson('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en&latitude=' . $lat . '&longitude=' . $lng);
+    if ($bd) {
+        $parts = [];
+        foreach (['locality', 'city', 'principalSubdivision', 'countryName'] as $k) {
+            $v = trim((string)($bd[$k] ?? ''));
+            if ($v !== '' && !in_array($v, $parts, true)) { $parts[] = $v; }
+        }
+        if ($parts) { return implode(', ', $parts); }
+    }
+    return null;
 }
 
 /* ====================== AJAX: SAVE LOCATION ====================== */
@@ -175,26 +194,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
         }
     }
 
-    // GPS na mile (jaise phone par HTTPS na ho / signal na ho) to server network ke IP se andaza lagata hai.
-    // Ye sirf shehar/ilaqe ka andaza hota hai, is liye accuracy 5000 m likhi jati hai aur source mein `_ip` lagta hai.
-    $viaIp = !empty($in['ip_fallback']);
-    if ($viaIp) {
-        $ipRaw    = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        $isPublic = filter_var($ipRaw, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-        $g = httpGetJson('https://ipwho.is/' . ($isPublic ? rawurlencode($ipRaw) : ''));
-        if ($g && !empty($g['success']) && isset($g['latitude'], $g['longitude'])) {
-            $in['lat']      = $g['latitude'];
-            $in['lng']      = $g['longitude'];
-            $in['accuracy'] = 5000;
-            $source        .= '_ip';
-        } else {
-            while (ob_get_level()) { ob_end_clean(); }
-            http_response_code(502);
-            echo json_encode(['ok' => false, 'error' => 'IP se andazan location nahi mil saki']);
-            exit;
-        }
-    }
-
     $lat = filter_var($in['lat'] ?? null, FILTER_VALIDATE_FLOAT);
     $lng = filter_var($in['lng'] ?? null, FILTER_VALIDATE_FLOAT);
     $acc = isset($in['accuracy']) ? (int)round((float)$in['accuracy']) : null;
@@ -212,10 +211,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
 
     // 1) Address (reverse geocoding)
     $address = null;
-    $geo = httpGetJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={$lat}&lon={$lng}");
-    if ($geo && !empty($geo['display_name'])) {
-        $address = $geo['display_name'];
-    }
+    // (a) browser (phone) ne apne internet se jo address nikala wo bhej diya ho
+    $clientAddr = trim(strip_tags((string)($in['address'] ?? '')));
+    if ($clientAddr !== '') { $address = mb_substr($clientAddr, 0, 500); }
+    // (b) warna server khud nikalta hai
+    if ($address === null) { $address = reverseGeocode((float)$lat, (float)$lng); }
 
     // 2) Seedhi distance
     $straight = round(haversineKm($lat, $lng, DEST_LAT, DEST_LNG), 2);
@@ -253,7 +253,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
 
     while (ob_get_level()) { ob_end_clean(); } echo json_encode([
         'ok'          => true,
-        'approx'      => $viaIp,
         'id'          => $id,
         'address'     => $address,
         'user_name'   => $userName,
@@ -296,6 +295,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
   .office-label{background:#e53935;color:#fff;border:0;border-radius:6px;font-weight:600;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
   .office-label:before{display:none}
   #pinbox{display:none;margin-top:12px;background:#10202f;color:#9ef0b8;border-radius:10px;padding:12px 14px;font:13px/1.6 ui-monospace,Consolas,monospace;white-space:pre}
+  /* ---- Route animation: jugnu (firefly) line + udta kabootar ---- */
+  .firefly{filter:drop-shadow(0 0 5px #ffd54a) drop-shadow(0 0 11px #ffb300);animation:ffFlow 1.1s linear infinite}
+  @keyframes ffFlow{to{stroke-dashoffset:-16}}
+  .trail-line{filter:drop-shadow(0 0 6px rgba(26,115,232,.75))}
+  .pg-rot{width:56px;height:36px;transform-origin:50% 50%;will-change:transform}
+  .pg-bob{width:56px;height:36px;animation:pgBob .75s ease-in-out infinite alternate;filter:drop-shadow(0 8px 5px rgba(0,0,0,.35))}
+  .pg-bob svg{overflow:visible;display:block}
+  @keyframes pgBob{from{transform:translateY(-2.5px)}to{transform:translateY(2.5px)}}
+  .pg-wing{transform-box:fill-box;transform-origin:100% 100%;animation:pgFlap .42s ease-in-out infinite alternate}
+  .pg-wing.back{animation-delay:-.21s;opacity:.85}
+  @keyframes pgFlap{from{transform:rotate(-40deg) scaleY(1.08)}to{transform:rotate(24deg) scaleY(.68)}}
+  .pg-letter{transform-box:fill-box;transform-origin:0% 0%;animation:ltSwing .7s ease-in-out infinite alternate;transition:opacity .5s,transform .5s}
+  @keyframes ltSwing{from{transform:rotate(-7deg)}to{transform:rotate(9deg)}}
+  .delivered .pg-letter{opacity:0;animation:none;transform:translateY(16px) rotate(35deg)}   /* office par khat de diya */
+  .landed .pg-bob{animation:none}
+  .landed .pg-wing{animation:none;transform:rotate(16deg) scaleY(.78)}
+  .pin-pop{transform-origin:50% 100%;animation:pinPop .85s ease-out}
+  @keyframes pinPop{0%{transform:scale(1)}35%{transform:scale(1.28) translateY(-7px)}65%{transform:scale(.94)}100%{transform:scale(1)}}
+  @media (prefers-reduced-motion: reduce){.firefly,.pg-bob,.pg-wing,.pg-letter,.pin-pop{animation:none}}
 </style>
 </head>
 <body>
@@ -328,6 +346,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
 
   <div id="pinbox"></div>
   <div id="map"></div>
+  <button type="button" id="replay" style="display:none;margin-top:10px;background:#fff;color:#1a73e8;border:1.5px solid #1a73e8;padding:7px 14px;font-size:13.5px">🕊 Kabootar dobara udayein</button>
   <div class="tip">🔵 Neeli moti line = aap ki location se office tak ka route &nbsp;|&nbsp; 🟢 Aap &nbsp;|&nbsp; 📍 Office (laal pin)</div>
 </div>
 
@@ -379,9 +398,152 @@ if (EDIT_PIN) {
   map.on('click', e => { officeMarker.setLatLng(e.latlng); show(e.latlng); });
 }
 
-let routeLayer = null, meMarker = null;
+let routeLayer = null, meMarker = null, anim = null, lastPts = null;
+
+/* ---------- Kabootar (pigeon) ka icon ---------- */
+const PIGEON_SVG = `
+<svg viewBox="0 0 64 40" width="56" height="36" aria-hidden="true">
+  <path class="pg-wing back" d="M30 19C24 3 9 1 3 7C12 9 21 13 30 19Z" fill="#7f8ba0" stroke="#5f6b80" stroke-width=".8"/>
+  <path d="M13 21L1 15L3 22L1 29L14 25Z" fill="#8995aa" stroke="#5f6b80" stroke-width=".8"/>
+  <ellipse cx="30" cy="23" rx="19" ry="9.5" fill="#a9b4c6" stroke="#7d899e" stroke-width=".8"/>
+  <ellipse cx="33" cy="26" rx="13" ry="5.8" fill="#dfe5ef"/>
+  <path d="M44 20C46 12 52 10 55 14C58 18 54 24 48 27Z" fill="#9aa6bb"/>
+  <circle cx="53" cy="15" r="6" fill="#aeb9cb" stroke="#7d899e" stroke-width=".8"/>
+  <path d="M45 19C47 14 50 13 52 15C49 19 47 23 45 24Z" fill="#6f58b3" opacity=".75"/>
+  <path d="M46 22C48 18 50 17 52 18C50 22 48 25 46 26Z" fill="#3fa58a" opacity=".6"/>
+  <circle cx="55" cy="13.5" r="1.9" fill="#f08a1c"/><circle cx="55.4" cy="13.4" r=".9" fill="#222"/>
+  <g class="pg-letter">
+    <rect x="59" y="14.5" width="13" height="9" rx="1" fill="#fffdf5" stroke="#b08a3a" stroke-width=".9"/>
+    <path d="M59 15L65.5 20L72 15" fill="none" stroke="#b08a3a" stroke-width=".9"/>
+    <circle cx="65.5" cy="20.2" r="1.5" fill="#d62f2f"/>
+  </g>
+  <path d="M58.5 14L64 15.5L58.8 17.2Z" fill="#f2b75b"/>
+  <path class="pg-wing" d="M31 21C25 3 9-1 2 6C12 8 22 13 31 21Z" fill="#8795ad" stroke="#5f6b80" stroke-width=".8"/>
+</svg>`;
+const pigeonIcon = L.divIcon({
+  className: '',
+  html: '<div class="pg-rot"><div class="pg-bob">' + PIGEON_SVG + '</div></div>',
+  iconSize: [56, 36], iconAnchor: [28, 18]
+});
+
+function stopAnim() {
+  if (anim) { anim.alive = false; cancelAnimationFrame(anim.raf); anim = null; }
+}
+
+// Bohat zyada points wale route ko halka kar dena (animation tez chalne ke liye)
+function decimate(pts, target) {
+  if (pts.length <= target) return pts.slice();
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += L.latLng(pts[i - 1]).distanceTo(pts[i]);
+  const step = total / target;
+  const out = [pts[0]];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += L.latLng(pts[i - 1]).distanceTo(pts[i]);
+    if (acc >= step) { out.push(pts[i]); acc = 0; }
+  }
+  if (out[out.length - 1] !== pts[pts.length - 1]) out.push(pts[pts.length - 1]);
+  return out;
+}
+
+const easeInOut = t => 0.5 - 0.5 * Math.cos(Math.PI * t);
+
+// Kabootar user ki location se uda kar office tak jata hai, pichhe neeli line banti jati hai, phir dobara
+function startFlight(pts) {
+  stopAnim();
+  const path = decimate(pts, 700);
+  if (path.length < 2) return;
+
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) cum[i] = cum[i - 1] + L.latLng(path[i - 1]).distanceTo(path[i]);
+  const total = cum[cum.length - 1] || 1;
+
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const trail = L.polyline([path[0]], {color: '#0b57d0', weight: 6, opacity: 1, lineCap: 'round', lineJoin: 'round', className: 'trail-line', interactive: false}).addTo(routeLayer);
+  const bird  = L.marker(reduce ? path[path.length - 1] : path[0], {icon: pigeonIcon, interactive: false, zIndexOffset: 2000}).addTo(routeLayer);
+  if (reduce) { trail.setLatLngs(path); return; }   // kam harkat ki setting: sirf tasveer
+
+  function locate(d) {
+    d = Math.max(0, Math.min(total, d));
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= d) lo = mid; else hi = mid; }
+    const seg = (cum[hi] - cum[lo]) || 1;
+    const t = (d - cum[lo]) / seg;
+    const a = path[lo], b = path[hi];
+    return {ll: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], idx: lo};
+  }
+
+  let curDeg = null;
+  function heading(d) {
+    const look = Math.max(40, total * 0.012);
+    const a = locate(d + look > total ? total - look : d);
+    const b = locate(d + look > total ? total : d + look);
+    const z = map.getZoom();
+    const pa = map.project(a.ll, z), pb = map.project(b.ll, z);
+    return Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
+  }
+
+  function place(d) {
+    const loc = locate(d);
+    bird.setLatLng(loc.ll);
+    const target = heading(d);
+    if (curDeg === null) curDeg = target;
+    let diff = ((target - curDeg + 540) % 360) - 180;   // sab se chhota mor
+    curDeg += diff * 0.18;
+    const rot = bird.getElement() && bird.getElement().querySelector('.pg-rot');
+    if (rot) rot.style.transform = 'rotate(' + curDeg + 'deg) scaleY(' + (Math.cos(curDeg * Math.PI / 180) < 0 ? -1 : 1) + ')';
+    return loc;
+  }
+
+  const FLY  = Math.min(32, Math.max(12, total / 1000 * 0.5 + 10)) * 1000;   // udaan ka waqt (dheemi raftaar)
+  const HOLD = 2000, FADE = 450;
+  const MAX_FLIGHTS = 3;                                                      // kabootar sirf 3 baar jata hai
+  let round = 0;
+  let t0 = performance.now(), popped = false;
+  const me = anim = {alive: true, raf: 0};
+
+  function pop() {
+    const el = officeMarker.getElement();
+    const svg = el && el.firstElementChild;
+    if (!svg) return;
+    svg.classList.remove('pin-pop'); void svg.getBoundingClientRect(); svg.classList.add('pin-pop');
+  }
+
+  function frame(now) {
+    if (!me.alive) return;
+    const e = now - t0;
+    if (e < FLY) {
+      const loc = place(easeInOut(e / FLY) * total);
+      trail.setLatLngs(path.slice(0, loc.idx + 1).concat([loc.ll]));
+    } else if (e < FLY + HOLD) {                       // office par pahunch gaya
+      if (!popped) {
+        popped = true; place(total); trail.setLatLngs(path); pop();
+        round++;
+        const rot = bird.getElement() && bird.getElement().querySelector('.pg-rot');
+        if (rot) rot.classList.add('delivered');                 // khat office ko de diya
+        if (round >= MAX_FLIGHTS) {                              // teesri dafa: office par baith gaya, ruk jao
+          if (rot) rot.classList.add('landed');
+          me.alive = false;
+          return;
+        }
+      }
+    } else if (e < FLY + HOLD + FADE) {                // halka sa ghayab
+      bird.setOpacity(1 - (e - FLY - HOLD) / FADE);
+    } else {                                           // dobara shuru
+      t0 = now; popped = false; curDeg = null;
+      const rot = bird.getElement() && bird.getElement().querySelector('.pg-rot');
+      if (rot) rot.classList.remove('delivered');
+      bird.setOpacity(1);
+      bird.setLatLng(path[0]);
+      trail.setLatLngs([path[0]]);
+    }
+    me.raf = requestAnimationFrame(frame);
+  }
+  me.raf = requestAnimationFrame(frame);
+}
 
 function drawRoute(from, d) {
+  stopAnim();
   if (routeLayer) routeLayer.remove();
   if (meMarker)   meMarker.remove();
   routeLayer = L.layerGroup().addTo(map);
@@ -393,9 +555,12 @@ function drawRoute(from, d) {
     pts = [from, DEST];                                     // route na mile to seedhi line
   }
 
-  // sufaid kinara + neeli highlight line
-  L.polyline(pts, {color: '#fff',    weight: 11, opacity: .9,  lineCap: 'round', lineJoin: 'round'}).addTo(routeLayer);
-  const line = L.polyline(pts, {color: '#1a73e8', weight: 6, opacity: 1, lineCap: 'round', lineJoin: 'round'}).addTo(routeLayer);
+  // sufaid kinara + halki neeli raah
+  L.polyline(pts, {color: '#fff',    weight: 11, opacity: .9,  lineCap: 'round', lineJoin: 'round', interactive: false}).addTo(routeLayer);
+  const line = L.polyline(pts, {color: '#1a73e8', weight: 6, opacity: .4, lineCap: 'round', lineJoin: 'round', interactive: false}).addTo(routeLayer);
+
+  // jugnu (firefly) jaisi chamakti, behti hui roshni ki line (user -> office)
+  L.polyline(pts, {color: '#ffd54a', weight: 4, opacity: 1, lineCap: 'round', lineJoin: 'round', dashArray: '1 15', className: 'firefly', interactive: false}).addTo(routeLayer);
 
   // route ke beech mein distance ka label
   const mid = pts[Math.floor(pts.length / 2)];
@@ -405,7 +570,18 @@ function drawRoute(from, d) {
 
   meMarker = L.marker(from, {icon: dot('#2e9d4f')}).addTo(map).bindPopup('<b>Aap ki location</b>');
   map.fitBounds(line.getBounds(), {padding: [50, 50]});
+
+  lastPts = pts;
+  document.getElementById('replay').style.display = 'inline-block';
+  startFlight(pts);   // udta kabootar + badhti hui neeli line (3 baar)
 }
+
+document.getElementById('replay').addEventListener('click', () => {
+  if (!lastPts || !routeLayer) return;
+  // purana kabootar aur neeli line hata kar nayi udaan shuru
+  routeLayer.eachLayer(l => { if (l.options && (l.options.className === 'trail-line' || l.options.icon === pigeonIcon)) routeLayer.removeLayer(l); });
+  startFlight(lastPts);
+});
 
 /* ---------- Server ko location bhejna ---------- */
 async function sendPosition(lat, lng, accuracy) {
