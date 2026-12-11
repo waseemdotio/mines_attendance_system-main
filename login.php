@@ -773,6 +773,24 @@ function rg_save_picture($key, $prefix) {
     return [$rel . $file, ''];
 }
 
+// camera photo sent as a data URL (hidden field); returns [relative path or null, error text]
+function rg_save_camera_picture($data, $prefix) {
+    $head = 'data:image/jpeg;base64,';
+    $bad  = [null, 'Camera picture is not valid. Please take it again.'];
+    if (strpos($data, $head) !== 0) { return $bad; }
+    $bin = base64_decode(substr($data, strlen($head)), true);
+    if ($bin === false) { return $bad; }
+    if (strlen($bin) > 2 * 1024 * 1024) { return [null, 'Picture is too big (maximum 2 MB).']; }
+    $info = @getimagesizefromstring($bin);
+    if (!$info || $info['mime'] !== 'image/jpeg') { return $bad; }
+    $rel = 'uploads/profile_pictures/';
+    $abs = __DIR__ . '/' . $rel;
+    if (!is_dir($abs) && !mkdir($abs, 0755, true)) { return [null, 'Could not create the uploads folder.']; }
+    $file = $prefix . '_' . bin2hex(random_bytes(8)) . '.jpg';
+    if (file_put_contents($abs . $file, $bin) === false) { return [null, 'Could not save the picture.']; }
+    return [$rel . $file, ''];
+}
+
 // --- Registration Handling ---
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
     $name = $_POST['name'];
@@ -784,7 +802,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
 
     if (empty($name) || empty($email) || empty($password) || empty($device_user_id) || $department === '') { 
         $error = "All fields are required, including Device User ID and Department.";
-    } elseif (!isset($_FILES['profile_picture']) || $_FILES['profile_picture']['error'] === UPLOAD_ERR_NO_FILE) {
+    } elseif (($_POST['camera_picture'] ?? '') === '' && (!isset($_FILES['profile_picture']) || $_FILES['profile_picture']['error'] === UPLOAD_ERR_NO_FILE)) {
         $error = "Profile picture is required.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = "Invalid email format.";
@@ -803,7 +821,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register'])) {
             $error = "Email or Device User ID already exists!";
         } else {
             $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-            list($picPath, $picErr) = rg_save_picture('profile_picture', 'user_' . (int)$device_user_id);
+            $camData = (string)($_POST['camera_picture'] ?? '');
+            if ($camData !== '') {
+                list($picPath, $picErr) = rg_save_camera_picture($camData, 'user_' . (int)$device_user_id);
+            } else {
+                list($picPath, $picErr) = rg_save_picture('profile_picture', 'user_' . (int)$device_user_id);
+            }
             if ($picErr !== '') { $error = $picErr; }
             else {
             $insertStmt = mysqli_prepare($conn, "INSERT INTO users (device_user_id, name, email, password, role, department, profile_picture) VALUES (?, ?, ?, ?, 'employee', ?, ?)");
@@ -1213,8 +1236,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['login'])) {
             <input type="text" name="department" id="reg_department" class="form-control" maxlength="255" value="<?= rg_h($regDept) ?>" required>
         </div>
         <div class="mb-3">
-            <label for="reg_picture">Profile Picture</label>
-            <input type="file" name="profile_picture" id="reg_picture" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif" required>
+            <label>Profile Picture</label>
+            <input type="file" name="profile_picture" id="reg_picture" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+            <input type="hidden" name="camera_picture" id="reg_cam" value="<?= ($success === '' || !isset($success)) ? htmlspecialchars((string)($_POST['camera_picture'] ?? ''), ENT_QUOTES, 'UTF-8') : '' ?>">
+            <button type="button" class="btn btn-outline-gold w-100" id="reg-pic-btn" data-csrf="<?= htmlspecialchars($regCsrf, ENT_QUOTES, 'UTF-8') ?>">Upload Picture</button>
             <img id="reg-pic-preview" alt="" style="display:none;width:84px;height:84px;margin-top:10px;border-radius:50%;object-fit:cover;border:2px solid rgba(212,175,55,.8)">
             <small style="opacity:.7;display:block;margin-top:4px">JPG, PNG, WEBP or GIF, max 2 MB</small>
         </div>
@@ -2348,6 +2373,154 @@ var QR_LOGIN_URL = <?= json_encode($qrLoginUrl, JSON_UNESCAPED_SLASHES | JSON_HE
     modal.addEventListener('click', function (e) { if (e.target === modal) closeQr(); });   // click outside the card
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && modal.classList.contains('open')) closeQr();
+    });
+})();
+</script>
+
+<!-- Register: profile picture from computer file, laptop camera or mobile camera -->
+<style>
+.pc-modal{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.65)}
+.pc-modal[hidden]{display:none}
+.pc-dlg{width:100%;max-width:380px;max-height:95vh;overflow:auto;padding:20px 18px;border-radius:18px;text-align:center;color:#eef3ef;background:#0a2218;border:1px solid rgba(212,175,55,.5)}
+.pc-dlg h3{margin:0 0 .6rem;font-size:1.05rem;color:#e8c547}
+.pc-dlg button,.pc-dlg label{display:block;width:100%;margin-top:.6rem;padding:.75rem;border-radius:12px;cursor:pointer;font-weight:700;color:#f6dc7a;background:rgba(232,197,71,.1);border:1px solid rgba(232,197,71,.35)}
+.pc-dlg button:disabled{opacity:.4}
+.pc-dlg video{display:block;width:100%;max-height:50vh;border-radius:12px;background:#000}
+.pc-dlg canvas{display:block;margin:.6rem auto;max-width:100%;background:#fff;border-radius:10px}
+.pc-dlg input[type=text]{width:100%;padding:.4rem;border-radius:8px;font-size:.72rem;color:#eef3ef;background:rgba(0,0,0,.3);border:1px solid rgba(232,197,71,.35)}
+.pc-note{margin:.4rem 0;font-size:.8rem;opacity:.8}
+</style>
+<div id="pc-ui">
+    <div class="pc-modal" id="pc-menu" hidden>
+        <div class="pc-dlg">
+            <h3>Picture kahan se lagani hai?</h3>
+            <button type="button" id="pc-file">Computer se (file)</button>
+            <button type="button" id="pc-web">Laptop / USB Camera se</button>
+            <label id="pc-mob" for="pc-mobile-file">Mobile Camera se</label>
+            <button type="button" class="pc-close">Cancel</button>
+        </div>
+    </div>
+    <div class="pc-modal" id="pc-cam" hidden>
+        <div class="pc-dlg">
+            <h3>Laptop / USB Camera</h3>
+            <video id="pc-video" autoplay playsinline muted></video>
+            <p class="pc-note" id="pc-cam-msg"></p>
+            <button type="button" id="pc-snap" disabled>Photo lein</button>
+            <button type="button" class="pc-close">Cancel</button>
+        </div>
+    </div>
+    <div class="pc-modal" id="pc-qr" hidden>
+        <div class="pc-dlg">
+            <h3>Mobile se QR code scan karein</h3>
+            <p class="pc-note">Phone aur computer ek hi Wi-Fi par hone chahiye.</p>
+            <canvas id="pc-canvas" width="0" height="0"></canvas>
+            <input type="text" id="pc-url" aria-label="Phone link">
+            <p class="pc-note" id="pc-qr-msg"></p>
+            <button type="button" class="pc-close">Cancel</button>
+        </div>
+    </div>
+    <input type="file" id="pc-mobile-file" accept="image/*" capture="user" style="position:fixed;left:-9999px;opacity:0" tabindex="-1">
+</div>
+<script>
+(function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var file = $('reg_picture'), camData = $('reg_cam'), prev = $('reg-pic-preview'), btn = $('reg-pic-btn'),
+        menu = $('pc-menu'), camBox = $('pc-cam'), qrBox = $('pc-qr'), video = $('pc-video'), mob = $('pc-mobile-file'),
+        stream = null, run = 0;
+    document.body.appendChild($('pc-ui'));
+
+    function show(src) { prev.src = src; prev.style.display = 'block'; }
+    function closeAll() {
+        menu.hidden = camBox.hidden = qrBox.hidden = true; run++;
+        if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+        video.srcObject = null;
+    }
+    function setPhoto(data) {
+        if (data.indexOf('data:image/jpeg') !== 0) { alert('Picture nahi ban saki. Dobara photo lein.'); return; }
+        file.value = ''; camData.value = data; show(data);
+    }
+    function shrink(source, w, h) {
+        var k = Math.min(1, 1280 / Math.max(w, h)), c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+        setPhoto(c.toDataURL('image/jpeg', 0.85));
+    }
+    if (camData.value) { show(camData.value); }           // photo is kept after a failed attempt
+
+    btn.addEventListener('click', function () { menu.hidden = false; });
+    Array.prototype.forEach.call(document.querySelectorAll('.pc-close'), function (b) { b.addEventListener('click', closeAll); });
+
+    $('pc-file').addEventListener('click', function () { closeAll(); file.click(); });
+    file.addEventListener('change', function () { if (file.files.length) { camData.value = ''; } });
+
+    $('pc-web').addEventListener('click', function () {
+        var msg = $('pc-cam-msg'), snap = $('pc-snap');
+        menu.hidden = true; camBox.hidden = false; snap.disabled = true; msg.textContent = '';
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'Camera sirf HTTPS ya localhost par khulta hai.'; return; }
+        navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+            .then(function (s) {
+                if (camBox.hidden) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+                stream = s; video.srcObject = s; snap.disabled = false;
+            })
+            .catch(function () { msg.textContent = 'Camera nahi khul saka. Camera ki permission allow karein.'; });
+    });
+    $('pc-snap').addEventListener('click', function () {
+        if (!video.videoWidth) { return; }
+        shrink(video, video.videoWidth, video.videoHeight); closeAll();
+    });
+
+    function qmsg(t) { $('pc-qr-msg').textContent = t; }
+    function drawQr(text) {
+        var q = new QRLib(0, 0); q.addData(text); q.make();
+        var n = q.getModuleCount(), px = 5, quiet = 4, c = $('pc-canvas'), g = c.getContext('2d');
+        c.width = c.height = (n + quiet * 2) * px;
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+        for (var y = 0; y < n; y++) {
+            for (var x = 0; x < n; x++) { if (q.isDark(y, x)) { g.fillRect((x + quiet) * px, (y + quiet) * px, px, px); } }
+        }
+    }
+    $('pc-url').addEventListener('input', function () { if (this.value) { drawQr(this.value); } });
+    function call(action) {
+        var body = new URLSearchParams();
+        body.set('action', action); body.set('csrf', btn.getAttribute('data-csrf'));
+        return fetch('mobile_camera.php', { method: 'POST', body: body, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+    }
+    function waitPhoto(mine) {
+        setTimeout(function () {
+            if (mine !== run) { return; }
+            call('cam_poll').then(function (d) {
+                if (mine !== run) { return; }
+                if (d.picture) { closeAll(); setPhoto(d.picture); return; }
+                if (!d.ok) { qmsg(d.msg); return; }
+                waitPhoto(mine);
+            }).catch(function () { waitPhoto(mine); });
+        }, 2000);
+    }
+    // phone: open its own camera; computer: show a QR code for the phone
+    $('pc-mob').addEventListener('click', function (e) {
+        if (/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent)) { setTimeout(function () { menu.hidden = true; }, 0); return; }
+        e.preventDefault();
+        var mine = ++run;
+        menu.hidden = true; qrBox.hidden = false; $('pc-canvas').width = $('pc-canvas').height = 0; $('pc-url').value = ''; qmsg('QR code ban raha hai...');
+        call('cam_start').then(function (d) {
+            if (mine !== run) { return; }
+            if (!d.ok) { qmsg(d.msg); return; }
+            $('pc-url').value = d.url; drawQr(d.url); qmsg('Photo ka intezar hai...'); waitPhoto(mine);
+        }).catch(function () { qmsg('QR code nahi ban saka. mobile_camera.php folder mein check karein.'); });
+    });
+    mob.addEventListener('change', function () {
+        var f = mob.files && mob.files[0];
+        if (!f) { return; }
+        closeAll();
+        var url = URL.createObjectURL(f), img = new Image();
+        img.onload = function () { shrink(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); mob.value = ''; };
+        img.onerror = function () { URL.revokeObjectURL(url); mob.value = ''; alert('Ye photo open nahi hui. Dobara lein.'); };
+        img.src = url;
+    });
+
+    // the picture is mandatory
+    $('register-form').addEventListener('submit', function (e) {
+        if (!camData.value && !file.files.length) { e.preventDefault(); alert('Profile picture lagayein.'); menu.hidden = false; }
     });
 })();
 </script>
